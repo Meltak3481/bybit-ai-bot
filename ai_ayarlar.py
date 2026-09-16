@@ -1,0 +1,69 @@
+import os
+
+# ========================
+# ÇALIŞMA MODU
+# golge : AI karar verir, emir GÖNDERİLMEZ; sanal bakiyeyle simüle edilir
+# demo  : Bybit demo hesabında gerçek emir (sanal para)
+# canli : Gerçek para. Başlatmak için ayrıca AI_BOT_CANLI_ONAY=EVET gerekir
+# ========================
+MOD = os.environ.get("AI_BOT_MOD", "golge")
+
+COINLER = ["BTCUSDT", "XRPUSDT", "SOLUSDT"]
+ANALIZ_ARALIGI_DK = 30  # Ücretsiz günlük limitlere takılmamak için 30 dk
+
+# ========================
+# ANAHTARLAR — koda yazılmaz, ortam değişkeninden okunur
+# ========================
+BYBIT_API_KEY = os.environ.get("BYBIT_API_KEY", "")
+BYBIT_API_SECRET = os.environ.get("BYBIT_API_SECRET", "")
+
+# ========================
+# YAPAY ZEKA — ücretsiz, OpenAI uyumlu API'ler
+# Sırayla denenir: biri limite takılır veya hata verirse sıradakine geçilir.
+# Her Gemini modelinin ücretsiz limiti ayrıdır; bu yüzden zincir aynı anahtarla uzar.
+# Anahtarı olmayan sağlayıcı atlanır.
+# ========================
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+AI_SAGLAYICILAR = [
+    {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
+     "model": "gemini-3.8-flash", "ekstra": {"reasoning_effort": "high"}},
+    {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
+     "model": "gemini-3.7-flash", "ekstra": {"reasoning_effort": "high"}},
+    {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
+     "model": "gemini-2.5-flash", "ekstra": {"reasoning_effort": "high"}},
+    # İleride ek ücretsiz yedek istenirse (model adını sitesinden kontrol et):
+    # {"ad": "openrouter", "taban_url": "https://openrouter.ai/api/v1", "anahtar_env": "OPENROUTER_API_KEY",
+    #  "model": "<openrouter.ai/models?q=free listesinden bir model>", "ekstra": {}},
+    # {"ad": "groq", "taban_url": "https://api.groq.com/openai/v1", "anahtar_env": "GROQ_API_KEY",
+    #  "model": "<console.groq.com/docs/models listesinden bir model>", "ekstra": {}},
+]
+AI_ZAMAN_ASIMI_SN = 240
+AI_LIMIT_BEKLEME_DK = 60  # 429 (limit doldu) alan model bu süre denenmez
+
+# ========================
+# RİSK KALKANI — AI bunları aşamaz
+# ========================
+GOLGE_BASLANGIC_BAKIYE = 1000.0
+RISK_YUZDE = 1.0               # İşlem başına: SL olursa bakiyenin en fazla %1'i
+KALDIRAC = 5
+MAX_ACIK_POZISYON = 2
+MIN_GUVEN = 65
+MIN_RR = 1.5                   # Komisyon + kayma düşüldükten sonraki ödül/risk
+MIN_SL_YUZDE = 0.4
+MAX_SL_YUZDE = 3.0
+GUNLUK_MAX_ZARAR_YUZDE = 3.0   # Aşılırsa gün sonuna kadar yeni giriş yok
+GUNLUK_MAX_ISLEM = 6
+SL_SONRASI_BEKLEME_DK = 60     # Zararla kapanan coine bu süre yeniden girilmez
+DD_RISK_YARILAMA_YUZDE = 10.0  # Bakiye zirveden bu kadar düşükse işlem riski yarıya iner
+
+# Kâr kilitleme: fiyat +1R'ye ulaşınca SL başabaşa (maliyetler dahil),
+# +2R'de SL +1R'ye, +3R'de +2R'ye... taşınır. Kazananlar koşar, kazanç geri verilmez.
+KAR_KILITLE = True
+KOMISYON_YUZDE = 0.055         # Taker, tek yön
+KAYMA_YUZDE = 0.02             # Gölge modda varsayılan kayma, tek yön
+
+LOG_DIZINI = "loglar"
+DURUM_DOSYASI = os.path.join(LOG_DIZINI, f"ai_durum_{MOD}.json")
+KARAR_LOGU = os.path.join(LOG_DIZINI, f"ai_kararlar_{MOD}.jsonl")
+ISLEM_LOGU = os.path.join(LOG_DIZINI, f"ai_islemler_{MOD}.jsonl")
+DURDUR_DOSYASI = "DURDUR"      # Bu dosya varsa yeni giriş açılmaz (acil fren)

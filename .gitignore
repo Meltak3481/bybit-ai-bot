@@ -1,0 +1,10 @@
+# Çalışma çıktıları ve durum
+loglar/
+DURDUR
+__pycache__/
+*.pyc
+.DS_Store
+
+# Gizli bilgiler asla repoya girmez
+.env
+*.env

@@ -1,0 +1,266 @@
+"""
+=============================================================
+  AI TRADING BOTU — Yapay zeka karar verir, risk kalkanı denetler
+  Varsayılan beyin: Google Gemini (ücretsiz), yedekli model zinciri
+
+  Mod: AI_BOT_MOD ortam değişkeni (golge | demo | canli)
+  Kullanım:
+    python3 ai_bot.py                 → sürekli çalış
+    python3 ai_bot.py --bir-kez       → tek analiz yap ve çık
+    python3 ai_bot.py --istem-goster  → AI'a gidecek veriyi yazdır, API çağırma
+  Acil fren: klasöre DURDUR adlı dosya koy → yeni giriş açılmaz
+=============================================================
+"""
+import argparse
+import json
+import os
+import sys
+import time
+import traceback
+from datetime import datetime, timezone
+
+from pybit.unified_trading import HTTP
+
+import ai_ayarlar as A
+import ai_beyin
+import piyasa
+import risk_kalkani
+from borsa import GolgeBorsa, GercekBorsa, simdi_ms
+
+
+def durum_yukle():
+    if os.path.exists(A.DURUM_DOSYASI):
+        with open(A.DURUM_DOSYASI) as f:
+            return json.load(f)
+    return {"gun": None, "bekleme": {}, "son_islemler": []}
+
+
+def durum_kaydet(durum):
+    gecici = A.DURUM_DOSYASI + ".tmp"
+    with open(gecici, "w") as f:
+        json.dump(durum, f, ensure_ascii=False, indent=1)
+    os.replace(gecici, A.DURUM_DOSYASI)
+
+
+def jsonl_ekle(yol, kayit):
+    with open(yol, "a") as f:
+        f.write(json.dumps(kayit, ensure_ascii=False) + "\n")
+
+
+def zaman_metni():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def seans_bilgisi():
+    t = datetime.now(timezone.utc)
+    seanslar = []
+    if 0 <= t.hour < 9:
+        seanslar.append("Asya")
+    if 7 <= t.hour < 16:
+        seanslar.append("Londra")
+    if 13 <= t.hour < 22:
+        seanslar.append("New York")
+    metin = " + ".join(seanslar) or "seanslar arası (düşük likidite)"
+    if t.weekday() >= 5:
+        metin += " | HAFTA SONU (düşük likidite, sahte kırılım riski yüksek)"
+    dk_funding = (8 - t.hour % 8) * 60 - t.minute
+    return f"{metin} | sonraki 8 saatlik funding'e {dk_funding} dk"
+
+
+def gun_kontrol(durum, bakiye):
+    bugun = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if durum.get("gun") != bugun:
+        durum.update(gun=bugun, gun_baslangic_bakiye=bakiye, gun_islem_sayisi=0, gun_pnl=0.0)
+
+
+def kapananlari_isle(durum, kapananlar):
+    for islem in kapananlar:
+        durum["gun_pnl"] = durum.get("gun_pnl", 0.0) + islem["pnl_usdt"]
+        if islem["pnl_usdt"] < 0:
+            durum["bekleme"][islem["sembol"]] = simdi_ms() + A.SL_SONRASI_BEKLEME_DK * 60_000
+        durum["son_islemler"] = (durum["son_islemler"] + [islem])[-20:]
+        jsonl_ekle(A.ISLEM_LOGU, islem)
+        print(f"  KAPANDI {islem['sembol']} {islem['yon']} {islem['sebep']} "
+              f"PnL {islem['pnl_usdt']:+.2f} USDT ({islem['r']}R)")
+
+
+def performans_ozeti(islemler):
+    if not islemler:
+        return "Henüz kapanan işlem yok."
+    rler = [i["r"] for i in islemler if i["r"] is not None]
+    kazanan = sum(i["pnl_usdt"] > 0 for i in islemler)
+    seri, son_yon = 0, None
+    for i in reversed(islemler):
+        yon = i["pnl_usdt"] > 0
+        if son_yon is None or yon == son_yon:
+            seri, son_yon = seri + 1, yon
+        else:
+            break
+    return (f"Son {len(islemler)} işlem: %{kazanan / len(islemler) * 100:.0f} kazanan, "
+            f"ortalama {sum(rler) / len(rler) if rler else 0:+.2f}R, toplam {sum(rler):+.1f}R | "
+            f"şu an {seri} {'kazanç' if son_yon else 'kayıp'} serisi")
+
+
+def pozisyon_gorunumu(pozisyonlar, veriler):
+    gorunum = []
+    for sembol, p in pozisyonlar.items():
+        fiyat = veriler[sembol]["fiyat"] if sembol in veriler else None
+        yon = 1 if p["yon"] == "LONG" else -1
+        kayit = {"sembol": sembol, "yon": p["yon"], "giris": piyasa.yuv(p["giris"]),
+                 "stop_loss": piyasa.yuv(p["sl"]), "take_profit": p["tp"]}
+        if p.get("ilk_sl") and p["sl"] != p["ilk_sl"]:
+            kayit["kar_kilitli"] = True
+        if fiyat:
+            kayit["anlik_degisim_yuzde"] = round((fiyat / p["giris"] - 1) * 100 * yon, 2)
+            if p.get("risk_usd"):
+                kayit["anlik_r"] = round((fiyat - p["giris"]) * yon * p["miktar"] / p["risk_usd"], 2)
+        if p.get("acilis_ms"):
+            kayit["sure_dk"] = (simdi_ms() - p["acilis_ms"]) // 60000
+        gorunum.append(kayit)
+    return gorunum
+
+
+def istem_olustur(veriler, pozisyonlar, durum, bakiye, engel):
+    son = [{k: i[k] for k in ("sembol", "yon", "r", "sebep", "guven", "sure_dk")}
+           for i in durum["son_islemler"][-10:]]
+    bolumler = [
+        f"Zaman: {zaman_metni()} | Seans: {seans_bilgisi()}",
+        f"Bakiye: {bakiye:.2f} USDT (zirve {durum.get('zirve_bakiye', bakiye):.2f}) | Bugün: "
+        f"{durum['gun_islem_sayisi']} işlem, gerçekleşen PnL {durum['gun_pnl']:+.2f} USDT",
+        f"Performansın: {performans_ozeti(durum['son_islemler'])}",
+        f"Yeni giriş: {'KAPALI — ' + engel + ' (yalnızca TUT/KAPAT/BEKLE anlamlı)' if engel else 'açık'}",
+        "Açık pozisyonlar:\n" + json.dumps(pozisyon_gorunumu(pozisyonlar, veriler), ensure_ascii=False),
+        "Son kapanan işlemler (eskiden yeniye):\n" + (json.dumps(son, ensure_ascii=False) if son else "yok"),
+        "Piyasa verisi:\n" + "\n".join(json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+                                       for v in veriler.values()),
+    ]
+    return "\n\n".join(bolumler)
+
+
+def dongu(public, borsa, kurallar, durum, istem_goster=False):
+    print(f"\n{'=' * 64}\n  {zaman_metni()} | mod: {A.MOD}")
+
+    veriler, mumlar15 = {}, {}
+    for sembol in A.COINLER:
+        try:
+            veriler[sembol], mumlar15[sembol] = piyasa.coin_verisi(public, sembol)
+        except Exception as e:
+            print(f"  [{sembol}] veri alınamadı: {e}")
+    if not veriler:
+        print("  Hiç veri yok, döngü atlandı.")
+        return
+
+    gun_kontrol(durum, borsa.bakiye())
+    kapananlari_isle(durum, borsa.guncelle(mumlar15))
+    for mesaj in borsa.kar_kilitle(mumlar15, {s: v["fiyat"] for s, v in veriler.items()}, kurallar):
+        print(f"  KÂR KİLİDİ: {mesaj}")
+    bakiye = borsa.bakiye()
+    durum["zirve_bakiye"] = max(durum.get("zirve_bakiye") or bakiye, bakiye)
+    pozisyonlar = borsa.pozisyonlar()
+    engel = risk_kalkani.genel_giris_engeli(durum, pozisyonlar)
+    istem = istem_olustur(veriler, pozisyonlar, durum, bakiye, engel)
+
+    if istem_goster:
+        print(ai_beyin.SISTEM)
+        print("-" * 64)
+        print(istem)
+        return
+
+    try:
+        cikti, kullanim = ai_beyin.karar_al(istem)
+    except ai_beyin.AIHatasi as e:
+        print(f"  AI hatası — bu döngüde işlem yok: {e}")
+        jsonl_ekle(A.KARAR_LOGU, {"zaman": zaman_metni(), "hata": str(e), "istem": istem})
+        return
+
+    print(f"  Beyin: {kullanim['saglayici']}/{kullanim['model']}")
+    print(f"  Özet: {cikti['piyasa_ozeti']}")
+    sonuclar = []
+    # Yüksek güvenli girişler sınırlı pozisyon hakkını önce kullanır
+    for karar in sorted(cikti["kararlar"], key=lambda k: -k["guven"]):
+        sembol, eylem = karar["sembol"], karar["eylem"]
+        sonuc = {"sembol": sembol, "eylem": eylem, "uygulandi": False}
+        if sembol not in veriler:
+            sonuc["not"] = "Bu coinin verisi yoktu"
+        elif eylem in ("LONG", "SHORT"):
+            plan, sebep = risk_kalkani.giris_denetle(
+                karar, veriler[sembol]["fiyat"], kurallar[sembol], durum, bakiye, pozisyonlar, simdi_ms())
+            if plan:
+                ok, mesaj = borsa.ac(plan)
+                sonuc.update({"uygulandi": ok, "plan": plan, "not": mesaj})
+                if ok:
+                    durum["gun_islem_sayisi"] += 1
+                    pozisyonlar = borsa.pozisyonlar()
+            else:
+                sonuc["not"] = sebep
+        elif eylem == "KAPAT":
+            if sembol in pozisyonlar:
+                ok, islem = borsa.kapat(sembol, veriler[sembol]["fiyat"])
+                sonuc["uygulandi"] = ok
+                if ok and isinstance(islem, dict):
+                    kapananlari_isle(durum, [islem])
+                elif not ok:
+                    sonuc["not"] = islem
+                pozisyonlar = borsa.pozisyonlar()
+            else:
+                sonuc["not"] = "Kapatılacak pozisyon yok"
+        sonuclar.append(sonuc)
+
+        etiket = "UYGULANDI" if sonuc["uygulandi"] else (sonuc.get("not") or "-")
+        print(f"  [{sembol}] {eylem:5} güven {karar['guven']:3} | {karar['rejim']} | {etiket}")
+        print(f"      {karar['gerekce']}")
+
+    print(f"  Bakiye {borsa.bakiye():.2f} USDT")
+    jsonl_ekle(A.KARAR_LOGU, {"zaman": zaman_metni(), "istem": istem, "ai": cikti,
+                              "sonuclar": sonuclar, "kullanim": kullanim})
+
+
+def sonraki_mumu_bekle():
+    aralik = A.ANALIZ_ARALIGI_DK * 60
+    simdi = time.time()
+    time.sleep((simdi // aralik + 1) * aralik + 5 - simdi)  # kapanıştan 5 sn sonra
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--bir-kez", action="store_true")
+    ap.add_argument("--istem-goster", action="store_true")
+    args = ap.parse_args()
+
+    if A.MOD not in ("golge", "demo", "canli"):
+        sys.exit(f"Geçersiz AI_BOT_MOD: {A.MOD}")
+    if A.MOD == "canli" and os.environ.get("AI_BOT_CANLI_ONAY") != "EVET":
+        sys.exit("Canlı mod gerçek para kullanır. Başlatmak için AI_BOT_CANLI_ONAY=EVET tanımla.")
+
+    os.makedirs(A.LOG_DIZINI, exist_ok=True)
+    public = HTTP(testnet=False)  # Piyasa verisi her modda gerçek piyasadan
+    kurallar = piyasa.borsa_kurallari(public, A.COINLER)
+    durum = durum_yukle()
+    borsa = GolgeBorsa(durum) if A.MOD == "golge" else GercekBorsa(durum)
+
+    if args.istem_goster:
+        dongu(public, borsa, kurallar, durum, istem_goster=True)
+        return
+
+    print(f"AI botu başladı | mod {A.MOD} | coinler {', '.join(A.COINLER)} | her {A.ANALIZ_ARALIGI_DK} dk")
+    ai_beyin.baslangic_kontrolu()
+    while True:
+        try:
+            dongu(public, borsa, kurallar, durum)
+            durum_kaydet(durum)
+        except KeyboardInterrupt:
+            break
+        except Exception:
+            traceback.print_exc()
+        if args.bir_kez:
+            break
+        try:
+            sonraki_mumu_bekle()
+        except KeyboardInterrupt:
+            break
+    durum_kaydet(durum)
+    print("Bot durduruldu.")
+
+
+if __name__ == "__main__":
+    main()

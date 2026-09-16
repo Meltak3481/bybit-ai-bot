@@ -1,0 +1,98 @@
+"""
+AI'ın kararlarını emre dönüşmeden önce denetleyen sabit kurallar.
+AI ne derse desin buradaki limitler aşılamaz.
+"""
+import math
+import os
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
+import ai_ayarlar as A
+
+
+def adima_yuvarla(deger, adim, yuvarlama=ROUND_DOWN):
+    a = Decimal(str(adim))
+    return float((Decimal(str(deger)) / a).to_integral_value(rounding=yuvarlama) * a)
+
+
+def genel_giris_engeli(durum, pozisyonlar):
+    """Tüm coinler için yeni girişi kapatan durum varsa sebebini döndürür."""
+    if os.path.exists(A.DURDUR_DOSYASI):
+        return "DURDUR dosyası mevcut (acil fren)"
+    limit = durum["gun_baslangic_bakiye"] * A.GUNLUK_MAX_ZARAR_YUZDE / 100
+    if durum["gun_pnl"] <= -limit:
+        return f"Günlük zarar limiti doldu ({durum['gun_pnl']:.2f} USDT)"
+    if durum["gun_islem_sayisi"] >= A.GUNLUK_MAX_ISLEM:
+        return f"Günlük işlem limiti doldu ({A.GUNLUK_MAX_ISLEM})"
+    if len(pozisyonlar) >= A.MAX_ACIK_POZISYON:
+        return f"Maksimum açık pozisyon ({A.MAX_ACIK_POZISYON})"
+    return None
+
+
+def giris_denetle(karar, fiyat, kural, durum, bakiye, pozisyonlar, simdi_ms):
+    """Geçerse (plan, None), geçmezse (None, sebep) döndürür."""
+    sembol, yon = karar["sembol"], karar["eylem"]
+    sl, tp = float(karar["stop_loss"]), float(karar["take_profit"])
+
+    engel = genel_giris_engeli(durum, pozisyonlar)
+    if engel:
+        return None, engel
+    if sembol in pozisyonlar:
+        return None, "Bu coinde zaten pozisyon var"
+    if durum["bekleme"].get(sembol, 0) > simdi_ms:
+        kalan = (durum["bekleme"][sembol] - simdi_ms) // 60000
+        return None, f"Zararlı kapanış sonrası bekleme ({kalan} dk kaldı)"
+    if karar["guven"] < A.MIN_GUVEN:
+        return None, f"Güven düşük ({karar['guven']} < {A.MIN_GUVEN})"
+
+    if yon == "LONG" and not (sl < fiyat < tp):
+        return None, f"LONG için SL < fiyat < TP olmalı (SL {sl}, fiyat {fiyat}, TP {tp})"
+    if yon == "SHORT" and not (tp < fiyat < sl):
+        return None, f"SHORT için TP < fiyat < SL olmalı (TP {tp}, fiyat {fiyat}, SL {sl})"
+
+    sl_mesafe = abs(fiyat - sl)
+    sl_yuzde = sl_mesafe / fiyat * 100
+    if not (A.MIN_SL_YUZDE <= sl_yuzde <= A.MAX_SL_YUZDE):
+        return None, f"SL mesafesi %{sl_yuzde:.2f}, izin verilen %{A.MIN_SL_YUZDE}-%{A.MAX_SL_YUZDE}"
+
+    # Gidiş-dönüş komisyon ve kayma ödülden düşülür, riske eklenir
+    maliyet = fiyat * 2 * (A.KOMISYON_YUZDE + A.KAYMA_YUZDE) / 100
+    rr = (abs(tp - fiyat) - maliyet) / (sl_mesafe + maliyet)
+    if rr < A.MIN_RR:
+        return None, f"Net ödül/risk {rr:.2f} < {A.MIN_RR}"
+
+    risk_yuzde = A.RISK_YUZDE
+    zirve = durum.get("zirve_bakiye") or bakiye
+    if (zirve - bakiye) / zirve * 100 >= A.DD_RISK_YARILAMA_YUZDE:
+        risk_yuzde /= 2  # Düşüşteyken küçül: kayıp serisinde hesabı korur
+    risk_usd = bakiye * risk_yuzde / 100
+    miktar = risk_usd / sl_mesafe
+    max_deger = bakiye * A.KALDIRAC / A.MAX_ACIK_POZISYON
+    miktar = adima_yuvarla(min(miktar, max_deger / fiyat), kural["adim"])
+    if miktar < kural["min_miktar"] or miktar * fiyat < kural["min_deger"]:
+        return None, f"Miktar ({miktar}) borsa minimumunun altında"
+
+    return {
+        "sembol": sembol,
+        "yon": yon,
+        "miktar": miktar,
+        "sl": adima_yuvarla(sl, kural["tick"], ROUND_HALF_UP),
+        "tp": adima_yuvarla(tp, kural["tick"], ROUND_HALF_UP),
+        "fiyat": fiyat,
+        "risk_usd": round(miktar * sl_mesafe, 2),
+        "net_rr": round(rr, 2),
+        "guven": karar["guven"],
+    }, None
+
+
+def kilitli_sl(yon, giris, ilk_sl, mevcut_sl, en_iyi_fiyat):
+    """Pozisyonun gördüğü en iyi fiyata göre SL'nin taşınacağı yeni seviye; taşınmayacaksa None."""
+    r = abs(giris - ilk_sl)
+    if not A.KAR_KILITLE or r <= 0:
+        return None
+    yonu = 1 if yon == "LONG" else -1
+    max_r = (en_iyi_fiyat - giris) * yonu / r
+    if max_r < 1:
+        return None
+    kilit_r = math.floor(max_r) - 1  # 1R→başabaş, 2R→+1R, 3R→+2R
+    maliyet = giris * 2 * (A.KOMISYON_YUZDE + A.KAYMA_YUZDE) / 100
+    yeni = giris + yonu * (kilit_r * r + maliyet)
+    return yeni if (yeni - mevcut_sl) * yonu > 0 else None
