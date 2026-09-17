@@ -1,4 +1,5 @@
 import os
+import anahtarlar  # noqa: F401 — anahtarlar.env dosyasını ortam değişkenlerine yükler
 
 # ========================
 # ÇALIŞMA MODU
@@ -12,7 +13,7 @@ COINLER = ["BTCUSDT", "XRPUSDT", "SOLUSDT"]
 ANALIZ_ARALIGI_DK = 30  # Ücretsiz günlük limitlere takılmamak için 30 dk
 
 # ========================
-# ANAHTARLAR — koda yazılmaz, ortam değişkeninden okunur
+# ANAHTARLAR — koda yazılmaz; anahtarlar.env dosyasından (veya ortam değişkeninden) okunur
 # ========================
 BYBIT_API_KEY = os.environ.get("BYBIT_API_KEY", "")
 BYBIT_API_SECRET = os.environ.get("BYBIT_API_SECRET", "")
@@ -34,7 +35,8 @@ AI_SAGLAYICILAR = [
     {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
      "model": "gemini-3.5-flash", "ekstra": {"reasoning_effort": "high"}},
     {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
-     "model": "gemini-3.5-flash-lite", "ekstra": {}},
+     # Lite zayıf bir yedektir: açık pozisyonları yönetir ama YENİ işlem açamaz
+     "model": "gemini-3.5-flash-lite", "ekstra": {}, "yeni_giris": False},
     # İleride ek ücretsiz yedek istenirse (model adını sitesinden kontrol et):
     # {"ad": "openrouter", "taban_url": "https://openrouter.ai/api/v1", "anahtar_env": "OPENROUTER_API_KEY",
     #  "model": "<openrouter.ai/models?q=free listesinden bir model>", "ekstra": {}},

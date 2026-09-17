@@ -202,6 +202,7 @@ def _saglayiciyi_dene(s, anahtar, istem):
     return _dogrula(_json_ayikla(metin)), {
         "saglayici": s["ad"],
         "model": s["model"],
+        "yeni_giris": s.get("yeni_giris", True),
         "girdi_token": kullanim.get("prompt_tokens"),
         "cikti_token": kullanim.get("completion_tokens"),
     }
@@ -245,7 +246,7 @@ def baslangic_kontrolu():
     tanimli = [s for s in A.AI_SAGLAYICILAR if os.environ.get(s["anahtar_env"])]
     if not tanimli:
         envler = sorted({s["anahtar_env"] for s in A.AI_SAGLAYICILAR})
-        raise SystemExit(f"API anahtarı yok. Şunlardan en az birini tanımla: {', '.join(envler)}")
+        raise SystemExit(f"API anahtarı yok. anahtarlar.env dosyasına şunlardan en az birini yaz: {', '.join(envler)}")
     modeller = {}
     for s in tanimli:
         if s["taban_url"] not in modeller:

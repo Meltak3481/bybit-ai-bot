@@ -1,9 +1,10 @@
 import os
+import anahtarlar  # noqa: F401 — anahtarlar.env dosyasını yükler
 
 # ========================
 # BYBIT API AYARLARI
 # ========================
-# Anahtarlar koda yazılmaz: BYBIT_API_KEY ve BYBIT_API_SECRET ortam değişkenlerinden okunur
+# Anahtarlar koda yazılmaz: anahtarlar.env dosyasındaki BYBIT_API_KEY ve BYBIT_API_SECRET kullanılır
 API_KEY = os.environ.get("BYBIT_API_KEY", "")
 API_SECRET = os.environ.get("BYBIT_API_SECRET", "")
 demo = False

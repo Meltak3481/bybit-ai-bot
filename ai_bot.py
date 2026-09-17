@@ -182,6 +182,8 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
         sonuc = {"sembol": sembol, "eylem": eylem, "uygulandi": False}
         if sembol not in veriler:
             sonuc["not"] = "Bu coinin verisi yoktu"
+        elif eylem in ("LONG", "SHORT") and not kullanim.get("yeni_giris", True):
+            sonuc["not"] = f"Yedek model ({kullanim['model']}) yeni işlem açamaz"
         elif eylem in ("LONG", "SHORT"):
             plan, sebep = risk_kalkani.giris_denetle(
                 karar, veriler[sembol]["fiyat"], kurallar[sembol], durum, bakiye, pozisyonlar, simdi_ms())

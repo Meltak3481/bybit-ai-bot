@@ -8,11 +8,14 @@ if ! python3 -c "import pybit, pandas, numpy, requests" 2>/dev/null; then
     || pip3 install -q --no-warn-script-location pybit pandas numpy requests
 fi
 
-if [ -z "$GEMINI_API_KEY" ]; then
-  echo "GEMINI_API_KEY tanımlı değil. Ücretsiz anahtar: https://aistudio.google.com/apikey"
-  echo "Örnek: export GEMINI_API_KEY=AIza..."
+if [ ! -f anahtarlar.env ]; then
+  cp anahtarlar.ornek anahtarlar.env
+  chmod 600 anahtarlar.env
+  echo "anahtarlar.env oluşturuldu. İçine anahtarlarını yaz ve kaydet, sonra tekrar çalıştır:"
+  echo "  open -e anahtarlar.env"
   exit 1
 fi
+chmod 600 anahtarlar.env  # Dosyayı yalnızca bu Mac kullanıcısı okuyabilir
 
 export AI_BOT_MOD="${AI_BOT_MOD:-golge}"
 echo "AI botu başlıyor — mod: $AI_BOT_MOD (durdurmak için Ctrl+C)"

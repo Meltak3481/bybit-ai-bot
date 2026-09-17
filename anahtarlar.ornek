@@ -1,0 +1,15 @@
+# ============================================================
+#  GİZLİ ANAHTARLAR — Bu dosyayı KİMSEYLE paylaşma.
+#  GitHub'a yüklenmez. Ekran görüntüsü alma, sohbete yapıştırma.
+#  Her satırda = işaretinden hemen sonra, boşluk ve tırnak olmadan yapıştır.
+# ============================================================
+
+# Google Gemini (ücretsiz): https://aistudio.google.com/apikey
+GEMINI_API_KEY=
+
+# Bybit API — oluştururken:
+#   * İzin: yalnızca Contract (Orders + Positions)
+#   * Withdraw / Transfer (para çekme, transfer) izinlerini VERME
+#   * Mümkünse IP kısıtlaması koy (botun çalıştığı internetin IP'si)
+BYBIT_API_KEY=
+BYBIT_API_SECRET=

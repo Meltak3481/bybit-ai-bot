@@ -8,3 +8,6 @@ __pycache__/
 # Gizli bilgiler asla repoya girmez
 .env
 *.env
+
+# Gizli anahtar dosyası
+anahtarlar.env
