@@ -30,20 +30,20 @@ from borsa import GolgeBorsa, GercekBorsa, simdi_ms
 
 def durum_yukle():
     if os.path.exists(A.DURUM_DOSYASI):
-        with open(A.DURUM_DOSYASI) as f:
+        with open(A.DURUM_DOSYASI, encoding="utf-8") as f:
             return json.load(f)
     return {"gun": None, "bekleme": {}, "son_islemler": []}
 
 
 def durum_kaydet(durum):
     gecici = A.DURUM_DOSYASI + ".tmp"
-    with open(gecici, "w") as f:
+    with open(gecici, "w", encoding="utf-8") as f:
         json.dump(durum, f, ensure_ascii=False, indent=1)
     os.replace(gecici, A.DURUM_DOSYASI)
 
 
 def jsonl_ekle(yol, kayit):
-    with open(yol, "a") as f:
+    with open(yol, "a", encoding="utf-8") as f:
         f.write(json.dumps(kayit, ensure_ascii=False) + "\n")
 
 

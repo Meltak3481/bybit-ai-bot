@@ -12,7 +12,7 @@ import ai_ayarlar as A
 def oku(yol):
     if not os.path.exists(yol):
         return []
-    with open(yol) as f:
+    with open(yol, encoding="utf-8") as f:
         return [json.loads(s) for s in f if s.strip()]
 
 
