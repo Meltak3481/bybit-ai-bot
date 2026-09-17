@@ -17,6 +17,10 @@ def genel_giris_engeli(durum, pozisyonlar):
     """Tüm coinler için yeni girişi kapatan durum varsa sebebini döndürür."""
     if os.path.exists(A.DURDUR_DOSYASI):
         return "DURDUR dosyası mevcut (acil fren)"
+    zirve, bakiye = durum.get("zirve_bakiye"), durum.get("son_bakiye")
+    if zirve and bakiye and (zirve - bakiye) / zirve * 100 >= A.MAX_DUSUS_YUZDE:
+        return (f"Zirveden %{(zirve - bakiye) / zirve * 100:.1f} düşüş — bot kendini durdurdu. "
+                f"Sebebi incelemeden devam etme (ai_durum dosyasındaki zirve_bakiye'yi düzeltince açılır)")
     limit = durum["gun_baslangic_bakiye"] * A.GUNLUK_MAX_ZARAR_YUZDE / 100
     if durum["gun_pnl"] <= -limit:
         return f"Günlük zarar limiti doldu ({durum['gun_pnl']:.2f} USDT)"

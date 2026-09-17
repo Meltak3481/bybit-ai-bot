@@ -67,6 +67,23 @@ def seans_bilgisi():
     return f"{metin} | sonraki 8 saatlik funding'e {dk_funding} dk"
 
 
+def guncel_fiyatlar(public, semboller):
+    fiyatlar = {}
+    for s in semboller:
+        try:
+            fiyatlar[s] = float(public.get_tickers(category="linear", symbol=s)["result"]["list"][0]["lastPrice"])
+        except Exception:
+            pass
+    return fiyatlar
+
+
+def nabiz_yaz(borsa, durum):
+    """Botun yaşadığını dışarıdan görebilmek için son çalışma zamanı dosyaya yazılır."""
+    with open(os.path.join(A.LOG_DIZINI, f"nabiz_{A.MOD}.txt"), "w", encoding="utf-8") as f:
+        f.write(f"{zaman_metni()} | bakiye {borsa.bakiye():.2f} USDT | "
+                f"açık pozisyon {len(borsa.pozisyonlar())} | gün PnL {durum.get('gun_pnl', 0):+.2f}\n")
+
+
 def gun_kontrol(durum, bakiye):
     bugun = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if durum.get("gun") != bugun:
@@ -151,11 +168,17 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
         return
 
     gun_kontrol(durum, borsa.bakiye())
-    kapananlari_isle(durum, borsa.guncelle(mumlar15))
-    for mesaj in borsa.kar_kilitle(mumlar15, {s: v["fiyat"] for s, v in veriler.items()}, kurallar):
+    kapananlari_isle(durum, borsa.bosluk_tara(mumlar15))
+    kapananlar, mesajlar = borsa.gozcu({s: v["fiyat"] for s, v in veriler.items()}, kurallar)
+    kapananlari_isle(durum, kapananlar)
+    for mesaj in mesajlar:
         print(f"  KÂR KİLİDİ: {mesaj}")
     bakiye = borsa.bakiye()
+    durum["son_bakiye"] = bakiye
     durum["zirve_bakiye"] = max(durum.get("zirve_bakiye") or bakiye, bakiye)
+    # Erken analiz tetiklemesi için referans: bu andaki fiyat ve oynaklık
+    durum["son_analiz"] = {s: {"fiyat": v["fiyat"], "atr_yuzde": v["15dk"]["atr_yuzde"]} for s, v in veriler.items()}
+    durum["son_analiz_ts"] = time.time()
     pozisyonlar = borsa.pozisyonlar()
     engel = risk_kalkani.genel_giris_engeli(durum, pozisyonlar)
     istem = istem_olustur(veriler, pozisyonlar, durum, bakiye, engel)
@@ -185,8 +208,16 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
         elif eylem in ("LONG", "SHORT") and not kullanim.get("yeni_giris", True):
             sonuc["not"] = f"Yedek model ({kullanim['model']}) yeni işlem açamaz"
         elif eylem in ("LONG", "SHORT"):
+            # Analiz sırasında fiyat kaçmış olabilir; emir öncesi güncel fiyatla doğrulanır
+            taze = guncel_fiyatlar(public, [sembol]).get(sembol, veriler[sembol]["fiyat"])
+            sapma = abs(taze - veriler[sembol]["fiyat"])
+            if sapma > 0.3 * abs(veriler[sembol]["fiyat"] - float(karar["stop_loss"] or 0)):
+                sonuc["not"] = f"Fiyat analizden beri kaçtı ({veriler[sembol]['fiyat']:.6g} → {taze:.6g})"
+                sonuclar.append(sonuc)
+                print(f"  [{sembol}] {eylem:5} | {sonuc['not']}")
+                continue
             plan, sebep = risk_kalkani.giris_denetle(
-                karar, veriler[sembol]["fiyat"], kurallar[sembol], durum, bakiye, pozisyonlar, simdi_ms())
+                karar, taze, kurallar[sembol], durum, bakiye, pozisyonlar, simdi_ms())
             if plan:
                 ok, mesaj = borsa.ac(plan)
                 sonuc.update({"uygulandi": ok, "plan": plan, "not": mesaj})
@@ -217,10 +248,32 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
                               "sonuclar": sonuclar, "kullanim": kullanim})
 
 
-def sonraki_mumu_bekle():
+def sonraki_analiz_zamani():
     aralik = A.ANALIZ_ARALIGI_DK * 60
-    simdi = time.time()
-    time.sleep((simdi // aralik + 1) * aralik + 5 - simdi)  # kapanıştan 5 sn sonra
+    return (time.time() // aralik + 1) * aralik + 5  # mum kapanışından 5 sn sonra
+
+
+def gozcu_turu(public, borsa, kurallar, durum):
+    """Analizler arasında dakikada bir çalışır: SL/TP, kâr kilidi ve erken analiz tetiği."""
+    fiyatlar = guncel_fiyatlar(public, A.COINLER)
+    kapananlar, mesajlar = borsa.gozcu(fiyatlar, kurallar)
+    kapananlari_isle(durum, kapananlar)
+    for mesaj in mesajlar:
+        print(f"  KÂR KİLİDİ: {mesaj}")
+    nabiz_yaz(borsa, durum)
+
+    if time.time() - durum.get("son_erken_analiz", 0) < A.ERKEN_ANALIZ_MIN_ARA_DK * 60:
+        return None
+    if kapananlar:
+        return f"{kapananlar[0]['sembol']} pozisyonu kapandı"
+    for sembol, fiyat in fiyatlar.items():
+        ref = (durum.get("son_analiz") or {}).get(sembol)
+        if not ref or not ref.get("atr_yuzde"):
+            continue
+        hareket = abs(fiyat / ref["fiyat"] - 1) * 100
+        if hareket >= ref["atr_yuzde"] * A.ERKEN_ANALIZ_ATR_KATI:
+            return f"{sembol} son analizden beri %{hareket:.2f} hareket etti"
+    return None
 
 
 def main():
@@ -244,7 +297,8 @@ def main():
         dongu(public, borsa, kurallar, durum, istem_goster=True)
         return
 
-    print(f"AI botu başladı | mod {A.MOD} | coinler {', '.join(A.COINLER)} | her {A.ANALIZ_ARALIGI_DK} dk")
+    print(f"AI botu başladı | mod {A.MOD} | coinler {', '.join(A.COINLER)} | analiz her {A.ANALIZ_ARALIGI_DK} dk"
+          f" | gözcü her {A.GOZCU_ARALIGI_SN} sn")
     ai_beyin.baslangic_kontrolu()
     while True:
         try:
@@ -257,7 +311,19 @@ def main():
         if args.bir_kez:
             break
         try:
-            sonraki_mumu_bekle()
+            sonraki = sonraki_analiz_zamani()
+            while time.time() < sonraki:
+                time.sleep(max(1, min(A.GOZCU_ARALIGI_SN, sonraki - time.time())))
+                try:
+                    tetik = gozcu_turu(public, borsa, kurallar, durum)
+                    durum_kaydet(durum)
+                except Exception:
+                    traceback.print_exc()
+                    tetik = None
+                if tetik:
+                    print(f"\n  ERKEN ANALİZ: {tetik}")
+                    durum["son_erken_analiz"] = time.time()
+                    break
         except KeyboardInterrupt:
             break
     durum_kaydet(durum)

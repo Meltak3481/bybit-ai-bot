@@ -64,6 +64,14 @@ GUNLUK_MAX_ZARAR_YUZDE = 3.0   # Aşılırsa gün sonuna kadar yeni giriş yok
 GUNLUK_MAX_ISLEM = 6
 SL_SONRASI_BEKLEME_DK = 60     # Zararla kapanan coine bu süre yeniden girilmez
 DD_RISK_YARILAMA_YUZDE = 10.0  # Bakiye zirveden bu kadar düşükse işlem riski yarıya iner
+MAX_DUSUS_YUZDE = 20.0         # Zirveden bu kadar düşerse yeni giriş tamamen durur (elle devam)
+
+# ========================
+# GÖZCÜ — analiz turları arasında pozisyonları canlı fiyatla izler
+# ========================
+GOZCU_ARALIGI_SN = 60          # Kaç saniyede bir fiyat kontrolü
+ERKEN_ANALIZ_ATR_KATI = 1.5    # Fiyat 15dk ATR'sinin bu katı kadar oynarsa analiz öne çekilir
+ERKEN_ANALIZ_MIN_ARA_DK = 10   # İki erken analiz arasında en az bu kadar süre olmalı
 
 # Kâr kilitleme: fiyat +1R'ye ulaşınca SL başabaşa (maliyetler dahil),
 # +2R'de SL +1R'ye, +3R'de +2R'ye... taşınır. Kazananlar koşar, kazanç geri verilmez.

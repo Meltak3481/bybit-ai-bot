@@ -1,7 +1,12 @@
 """
 Emir yürütme. İki sınıf aynı arayüzü sunar:
-  GolgeBorsa  — emir göndermez; sanal bakiye ve pozisyonları mumlarla simüle eder
+  GolgeBorsa  — emir göndermez; sanal bakiye ve pozisyonları canlı fiyatla simüle eder
   GercekBorsa — Bybit demo veya canlı hesapta emir gönderir
+
+Arayüz:
+  bakiye() / pozisyonlar() / ac(plan) / kapat(sembol, fiyat)
+  gozcu(fiyatlar, kurallar) → (kapanan işlemler, mesajlar)   # dakikada bir
+  bosluk_tara(mumlar15)     → kapanan işlemler                # bot kapalıyken olanlar
 """
 import time
 from decimal import Decimal, ROUND_HALF_UP
@@ -51,9 +56,7 @@ class GolgeBorsa:
         self.d["pozisyonlar"][plan["sembol"]] = {
             "yon": plan["yon"], "giris": giris, "miktar": plan["miktar"],
             "sl": plan["sl"], "ilk_sl": plan["sl"], "tp": plan["tp"], "risk_usd": plan["risk_usd"],
-            "en_iyi": giris, "guven": plan["guven"], "acilis_ms": simdi_ms(),
-            # İçinde bulunulan 15dk mumundan itibaren SL/TP kontrol edilir
-            "kontrol_ms": simdi_ms() // 900_000 * 900_000,
+            "en_iyi": giris, "guven": plan["guven"], "acilis_ms": simdi_ms(), "kontrol_ms": simdi_ms(),
         }
         return True, f"Sanal giriş {giris:.6g}"
 
@@ -70,35 +73,61 @@ class GolgeBorsa:
     def kapat(self, sembol, fiyat):
         return True, self._kapat(sembol, fiyat, "AI KAPAT", simdi_ms())
 
-    def kar_kilitle(self, mumlar15, fiyatlar, kurallar):
-        return []  # Gölge modda guncelle() içinde mum mum yapılır
+    def _sl_tasi(self, sembol, p, fiyat, kurallar):
+        long_ = p["yon"] == "LONG"
+        p["en_iyi"] = max(p["en_iyi"], fiyat) if long_ else min(p["en_iyi"], fiyat)
+        yeni = risk_kalkani.kilitli_sl(p["yon"], p["giris"], p["ilk_sl"], p["sl"], p["en_iyi"])
+        if yeni is None:
+            return None
+        yeni = risk_kalkani.adima_yuvarla(yeni, kurallar[sembol]["tick"], ROUND_HALF_UP)
+        if yeni == p["sl"] or (yeni - p["sl"]) * (1 if long_ else -1) <= 0:
+            return None
+        eski, p["sl"] = p["sl"], yeni
+        return f"{sembol} SL {eski:.6g} → {yeni:.6g}"
 
-    def guncelle(self, mumlar15):
-        """Açılıştan bu yana kapanan 15dk mumlarında SL/TP'ye değildi mi bakar."""
+    def gozcu(self, fiyatlar, kurallar):
+        """Canlı fiyatla SL/TP kontrolü ve kâr kilidi — mum kapanışını beklemez."""
+        kapananlar, mesajlar = [], []
+        for sembol in list(self.d["pozisyonlar"]):
+            p = self.d["pozisyonlar"][sembol]
+            fiyat = fiyatlar.get(sembol)
+            if not fiyat:
+                continue
+            p["kontrol_ms"] = simdi_ms()
+            long_ = p["yon"] == "LONG"
+            if (fiyat <= p["sl"]) if long_ else (fiyat >= p["sl"]):
+                sebep = "SL" if p["sl"] == p["ilk_sl"] else "KILITLI SL"
+                # Fiyat seviyeyi aşarak geldiyse gerçekçi olan kötü dolum
+                kapananlar.append(self._kapat(sembol, min(fiyat, p["sl"]) if long_ else max(fiyat, p["sl"]),
+                                              sebep, simdi_ms()))
+                continue
+            if (fiyat >= p["tp"]) if long_ else (fiyat <= p["tp"]):
+                kapananlar.append(self._kapat(sembol, p["tp"], "TP", simdi_ms()))
+                continue
+            mesaj = self._sl_tasi(sembol, p, fiyat, kurallar)
+            if mesaj:
+                mesajlar.append(mesaj)
+        return kapananlar, mesajlar
+
+    def bosluk_tara(self, mumlar15):
+        """Bot kapalıyken kapanmış mumlarda SL/TP'ye değilmiş mi bakar (yeniden başlatma boşluğu)."""
         kapananlar = []
         for sembol in list(self.d["pozisyonlar"]):
             p = self.d["pozisyonlar"][sembol]
             df = mumlar15.get(sembol)
             if df is None:
                 continue
-            for _, m in df[df["Time"] >= p["kontrol_ms"]].iterrows():
+            for _, m in df[df["Time"] + 900_000 > p["kontrol_ms"]].iterrows():
                 zaman = int(m.Time) + 900_000
                 long_ = p["yon"] == "LONG"
-                sl_degdi = m.Low <= p["sl"] if long_ else m.High >= p["sl"]
-                tp_degdi = m.High >= p["tp"] if long_ else m.Low <= p["tp"]
-                # Aynı mumda ikisi de değdiyse hangisinin önce olduğu bilinmez → kötümser: SL
-                if sl_degdi:
+                if (m.Low <= p["sl"]) if long_ else (m.High >= p["sl"]):
                     sebep = "SL" if p["sl"] == p["ilk_sl"] else "KILITLI SL"
                     kapananlar.append(self._kapat(sembol, p["sl"], sebep, zaman))
                     break
-                if tp_degdi:
+                if (m.High >= p["tp"]) if long_ else (m.Low <= p["tp"]):
                     kapananlar.append(self._kapat(sembol, p["tp"], "TP", zaman))
                     break
-                # Mum kapanınca en iyi fiyat güncellenir; taşınan SL bir sonraki mumdan itibaren geçerli
                 p["en_iyi"] = max(p["en_iyi"], m.High) if long_ else min(p["en_iyi"], m.Low)
-                yeni = risk_kalkani.kilitli_sl(p["yon"], p["giris"], p["ilk_sl"], p["sl"], p["en_iyi"])
-                if yeni is not None:
-                    p["sl"] = yeni
                 p["kontrol_ms"] = zaman
         return kapananlar
 
@@ -106,7 +135,7 @@ class GolgeBorsa:
 class GercekBorsa:
     def __init__(self, durum):
         if not (A.BYBIT_API_KEY and A.BYBIT_API_SECRET):
-            raise SystemExit("BYBIT_API_KEY / BYBIT_API_SECRET ortam değişkenleri tanımlı değil.")
+            raise SystemExit("BYBIT_API_KEY / BYBIT_API_SECRET tanımlı değil (anahtarlar.env).")
         self.durum = durum
         self.meta = durum.setdefault("gercek_meta", {})
         durum.setdefault("gercek_son_kontrol_ms", simdi_ms())
@@ -134,15 +163,16 @@ class GercekBorsa:
         return sonuc
 
     def ac(self, plan):
+        sembol = plan["sembol"]
         try:
-            self.s.set_leverage(category="linear", symbol=plan["sembol"],
+            self.s.set_leverage(category="linear", symbol=sembol,
                                 buyLeverage=str(A.KALDIRAC), sellLeverage=str(A.KALDIRAC))
         except Exception as e:
             if "110043" not in str(e):  # 110043 = kaldıraç zaten aynı
                 return False, f"Kaldıraç ayarlanamadı: {e}"
         try:
             r = self.s.place_order(
-                category="linear", symbol=plan["sembol"],
+                category="linear", symbol=sembol,
                 side="Buy" if plan["yon"] == "LONG" else "Sell",
                 orderType="Market", qty=sayi_metni(plan["miktar"]),
                 stopLoss=sayi_metni(plan["sl"]), takeProfit=sayi_metni(plan["tp"]),
@@ -153,9 +183,30 @@ class GercekBorsa:
             return False, f"Emir hatası: {e}"
         if r["retCode"] != 0:
             return False, f"Emir reddedildi: {r['retMsg']}"
-        self.meta[plan["sembol"]] = {"risk_usd": plan["risk_usd"], "guven": plan["guven"],
-                                     "ilk_sl": plan["sl"], "acilis_ms": simdi_ms()}
-        return True, f"Emir {r['result']['orderId']}"
+        self.meta[sembol] = {"risk_usd": plan["risk_usd"], "guven": plan["guven"],
+                             "ilk_sl": plan["sl"], "en_iyi": plan["fiyat"], "acilis_ms": simdi_ms()}
+        return True, f"Emir {r['result']['orderId']} | {self._stop_dogrula(plan)}"
+
+    def _stop_dogrula(self, plan):
+        """Stop'suz pozisyon kabul edilemez: emirden sonra SL gerçekten var mı kontrol edilir."""
+        time.sleep(2)
+        for deneme in range(3):
+            p = self.pozisyonlar().get(plan["sembol"])
+            if p and p["sl"]:
+                return "SL doğrulandı"
+            if p:
+                try:
+                    self.s.set_trading_stop(category="linear", symbol=plan["sembol"],
+                                            stopLoss=sayi_metni(plan["sl"]), takeProfit=sayi_metni(plan["tp"]),
+                                            slTriggerBy="LastPrice", tpslMode="Full", positionIdx=0)
+                except Exception as e:
+                    print(f"  UYARI: {plan['sembol']} SL kurulamadı ({e})")
+            time.sleep(2)
+        p = self.pozisyonlar().get(plan["sembol"])
+        if p and not p["sl"]:
+            ok, _ = self.kapat(plan["sembol"], plan["fiyat"])
+            return "SL KURULAMADI → pozisyon kapatıldı" if ok else "SL KURULAMADI VE KAPATILAMADI — ELLE KONTROL ET"
+        return "SL doğrulandı"
 
     def kapat(self, sembol, fiyat):
         p = self.pozisyonlar().get(sembol)
@@ -171,35 +222,44 @@ class GercekBorsa:
             return False, f"Kapatma hatası: {e}"
         if r["retCode"] != 0:
             return False, f"Kapatma reddedildi: {r['retMsg']}"
-        return True, None  # İşlem kaydı borsanın closed-pnl verisinden guncelle() ile gelir
+        return True, None  # İşlem kaydı borsanın closed-pnl verisinden gelir
 
-    def kar_kilitle(self, mumlar15, fiyatlar, kurallar):
-        """Açılıştan beri görülen en iyi fiyata göre borsadaki SL'yi yukarı taşır."""
+    def gozcu(self, fiyatlar, kurallar):
+        """Canlı fiyata göre borsadaki SL'yi yukarı taşır ve kapanan işlemleri toplar."""
         mesajlar = []
         for sembol, p in self.pozisyonlar().items():
-            df, fiyat = mumlar15.get(sembol), fiyatlar.get(sembol)
-            if not p["ilk_sl"] or df is None or not fiyat:
+            fiyat, meta = fiyatlar.get(sembol), self.meta.get(sembol)
+            if not fiyat or not meta or not meta.get("ilk_sl"):
                 continue
             long_ = p["yon"] == "LONG"
-            sonra = df[df["Time"] >= p["acilis_ms"] // 900_000 * 900_000]
-            en_iyi = max([fiyat] + list(sonra["High"])) if long_ else min([fiyat] + list(sonra["Low"]))
-            yeni = risk_kalkani.kilitli_sl(p["yon"], p["giris"], p["ilk_sl"], p["sl"], en_iyi)
-            if yeni is not None:
-                yeni = risk_kalkani.adima_yuvarla(yeni, kurallar[sembol]["tick"], ROUND_HALF_UP)
-            if yeni is None or yeni == p["sl"] or (yeni >= fiyat if long_ else yeni <= fiyat):
-                continue  # Fiyat kilit seviyesinin gerisine döndüyse borsa reddeder; mevcut SL korunur
+            meta["en_iyi"] = max(meta.get("en_iyi") or p["giris"], fiyat) if long_ \
+                else min(meta.get("en_iyi") or p["giris"], fiyat)
+            yeni = risk_kalkani.kilitli_sl(p["yon"], p["giris"], meta["ilk_sl"], p["sl"], meta["en_iyi"])
+            if yeni is None:
+                continue
+            yeni = risk_kalkani.adima_yuvarla(yeni, kurallar[sembol]["tick"], ROUND_HALF_UP)
+            # Fiyat kilit seviyesinin gerisine döndüyse borsa reddeder; mevcut SL korunur
+            if yeni == p["sl"] or (yeni >= fiyat if long_ else yeni <= fiyat):
+                continue
             try:
                 self.s.set_trading_stop(category="linear", symbol=sembol, stopLoss=sayi_metni(yeni),
                                         slTriggerBy="LastPrice", tpslMode="Full", positionIdx=0)
-                mesajlar.append(f"{sembol} SL {p['sl']} → {yeni:.6g}")
+                mesajlar.append(f"{sembol} SL {p['sl']:.6g} → {yeni:.6g}")
             except Exception as e:
                 mesajlar.append(f"{sembol} SL taşınamadı: {e}")
-        return mesajlar
+        return self._kapananlar(), mesajlar
 
-    def guncelle(self, mumlar15):
-        """Son kontrolden beri borsada kapanan işlemleri (SL, TP, AI KAPAT, manuel) getirir."""
+    def bosluk_tara(self, mumlar15):
+        return self._kapananlar()
+
+    def _kapananlar(self):
+        """Son kontrolden beri borsada kapanan işlemler (SL, TP, AI KAPAT, elle kapatma)."""
         bas = max(self.durum["gercek_son_kontrol_ms"], simdi_ms() - 6 * 86_400_000)
-        kayitlar = self.s.get_closed_pnl(category="linear", startTime=bas, limit=100)["result"]["list"]
+        try:
+            kayitlar = self.s.get_closed_pnl(category="linear", startTime=bas, limit=100)["result"]["list"]
+        except Exception as e:
+            print(f"  UYARI: kapanan işlemler alınamadı ({e})")
+            return []
         kapananlar = []
         for k in sorted(kayitlar, key=lambda x: int(x["updatedTime"])):
             self.durum["gercek_son_kontrol_ms"] = max(self.durum["gercek_son_kontrol_ms"], int(k["updatedTime"]) + 1)
