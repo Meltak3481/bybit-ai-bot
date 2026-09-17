@@ -27,14 +27,17 @@ def genel_giris_engeli(durum, pozisyonlar):
     if durum["gun_islem_sayisi"] >= A.GUNLUK_MAX_ISLEM:
         return f"Günlük işlem limiti doldu ({A.GUNLUK_MAX_ISLEM})"
     if len(pozisyonlar) >= A.MAX_ACIK_POZISYON:
-        return f"Maksimum açık pozisyon ({A.MAX_ACIK_POZISYON})"
+        return f"Maksimum açık pozisyon/bekleyen emir ({A.MAX_ACIK_POZISYON})"
     return None
 
 
-def giris_denetle(karar, fiyat, kural, durum, bakiye, pozisyonlar, simdi_ms):
+def giris_denetle(karar, fiyat, atr, kural, durum, bakiye, pozisyonlar, simdi_ms):
     """Geçerse (plan, None), geçmezse (None, sebep) döndürür."""
     sembol, yon = karar["sembol"], karar["eylem"]
     sl, tp = float(karar["stop_loss"]), float(karar["take_profit"])
+    limit_fiyat = float(karar.get("limit_fiyat") or 0)
+    # Piyasa emri ayrıcalıktır: yalnızca yüksek güvende verilir, aksi halde limite çevrilir
+    tip = "PIYASA" if (karar.get("giris_tipi") == "PIYASA" and karar["guven"] >= A.PIYASA_EMIR_MIN_GUVEN) else "LIMIT"
 
     engel = genel_giris_engeli(durum, pozisyonlar)
     if engel:
@@ -47,6 +50,19 @@ def giris_denetle(karar, fiyat, kural, durum, bakiye, pozisyonlar, simdi_ms):
     if karar["guven"] < A.MIN_GUVEN:
         return None, f"Güven düşük ({karar['guven']} < {A.MIN_GUVEN})"
 
+    if tip == "LIMIT":
+        if limit_fiyat <= 0:
+            return None, "Limit emir için limit_fiyat verilmedi"
+        # Limit girişi fiyatın iyi tarafında olmalı: LONG altında, SHORT üstünde
+        if (limit_fiyat >= fiyat) if yon == "LONG" else (limit_fiyat <= fiyat):
+            return None, f"Limit fiyat ({limit_fiyat:.6g}) girişin yanlış tarafında (fiyat {fiyat:.6g})"
+        if atr and abs(fiyat - limit_fiyat) > A.MAX_LIMIT_MESAFE_ATR * atr:
+            return None, f"Limit fiyat çok uzak ({abs(fiyat - limit_fiyat) / atr:.1f} ATR)"
+        giris = adima_yuvarla(limit_fiyat, kural["tick"], ROUND_HALF_UP)
+    else:
+        giris = fiyat
+
+    fiyat = giris  # Bundan sonraki tüm denetimler gerçek giriş fiyatına göre yapılır
     if yon == "LONG" and not (sl < fiyat < tp):
         return None, f"LONG için SL < fiyat < TP olmalı (SL {sl}, fiyat {fiyat}, TP {tp})"
     if yon == "SHORT" and not (tp < fiyat < sl):
@@ -57,8 +73,9 @@ def giris_denetle(karar, fiyat, kural, durum, bakiye, pozisyonlar, simdi_ms):
     if not (A.MIN_SL_YUZDE <= sl_yuzde <= A.MAX_SL_YUZDE):
         return None, f"SL mesafesi %{sl_yuzde:.2f}, izin verilen %{A.MIN_SL_YUZDE}-%{A.MAX_SL_YUZDE}"
 
-    # Gidiş-dönüş komisyon ve kayma ödülden düşülür, riske eklenir
-    maliyet = fiyat * 2 * (A.KOMISYON_YUZDE + A.KAYMA_YUZDE) / 100
+    # Giriş + çıkış komisyonu ve kayma ödülden düşülür, riske eklenir (çıkış her zaman piyasa emri)
+    giris_maliyet = (A.KOMISYON_MAKER_YUZDE if tip == "LIMIT" else A.KOMISYON_TAKER_YUZDE + A.KAYMA_YUZDE)
+    maliyet = fiyat * (giris_maliyet + A.KOMISYON_TAKER_YUZDE + A.KAYMA_YUZDE) / 100
     rr = (abs(tp - fiyat) - maliyet) / (sl_mesafe + maliyet)
     if rr < A.MIN_RR:
         return None, f"Net ödül/risk {rr:.2f} < {A.MIN_RR}"
@@ -77,6 +94,7 @@ def giris_denetle(karar, fiyat, kural, durum, bakiye, pozisyonlar, simdi_ms):
     return {
         "sembol": sembol,
         "yon": yon,
+        "tip": tip,
         "miktar": miktar,
         "sl": adima_yuvarla(sl, kural["tick"], ROUND_HALF_UP),
         "tp": adima_yuvarla(tp, kural["tick"], ROUND_HALF_UP),
@@ -97,6 +115,6 @@ def kilitli_sl(yon, giris, ilk_sl, mevcut_sl, en_iyi_fiyat):
     if max_r < 1:
         return None
     kilit_r = math.floor(max_r) - 1  # 1R→başabaş, 2R→+1R, 3R→+2R
-    maliyet = giris * 2 * (A.KOMISYON_YUZDE + A.KAYMA_YUZDE) / 100
+    maliyet = giris * 2 * (A.KOMISYON_TAKER_YUZDE + A.KAYMA_YUZDE) / 100
     yeni = giris + yonu * (kilit_r * r + maliyet)
     return yeni if (yeni - mevcut_sl) * yonu > 0 else None

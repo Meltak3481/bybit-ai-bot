@@ -27,6 +27,10 @@ def main():
         print(f"Kullanılan AI  : {dict(beyinler)}")
         eylemler = Counter(k["eylem"] for d in basarili for k in d["ai"]["kararlar"])
         print(f"Kararlar       : {dict(eylemler)}")
+        tipler = Counter(k.get("giris_tipi", "?") for d in basarili for k in d["ai"]["kararlar"]
+                         if k["eylem"] in ("LONG", "SHORT"))
+        if tipler:
+            print(f"Giriş emri tipi: {dict(tipler)}")
         girisler = [s for d in basarili for s in d["sonuclar"] if s["eylem"] in ("LONG", "SHORT")]
         red = Counter(s.get("not", "").split(" (")[0] for s in girisler if not s["uygulandi"])
         print(f"Giriş önerisi  : {len(girisler)}, uygulanan {sum(s['uygulandi'] for s in girisler)}")
@@ -51,6 +55,7 @@ def main():
     if rler:
         print(f"Ortalama R     : {sum(rler) / len(rler):+.2f} (pozitif = beklenti pozitif)")
     print(f"Kapanış sebebi : {dict(Counter(i['sebep'] for i in islemler))}")
+    print(f"Giriş tipi     : {dict(Counter(i.get('tip') or '?' for i in islemler))}")
 
     print("\nCoin bazında:")
     grup = defaultdict(list)

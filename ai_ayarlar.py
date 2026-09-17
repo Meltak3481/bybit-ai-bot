@@ -76,8 +76,18 @@ ERKEN_ANALIZ_MIN_ARA_DK = 10   # İki erken analiz arasında en az bu kadar sür
 # Kâr kilitleme: fiyat +1R'ye ulaşınca SL başabaşa (maliyetler dahil),
 # +2R'de SL +1R'ye, +3R'de +2R'ye... taşınır. Kazananlar koşar, kazanç geri verilmez.
 KAR_KILITLE = True
-KOMISYON_YUZDE = 0.055         # Taker, tek yön
-KAYMA_YUZDE = 0.02             # Gölge modda varsayılan kayma, tek yön
+KOMISYON_TAKER_YUZDE = 0.055   # Piyasa emri komisyonu, tek yön
+KOMISYON_MAKER_YUZDE = 0.02    # Limit emri komisyonu, tek yön (daha ucuz)
+KAYMA_YUZDE = 0.02             # Piyasa emrinde kayma, tek yön (limit emirde kayma yok)
+
+# ========================
+# EMİR TİPİ
+# Varsayılan limit emir: daha düşük komisyon ve daha iyi giriş fiyatı.
+# Piyasa emri yalnızca AI çok güvendiğinde ve beklemenin fırsatı kaçıracağı durumlarda.
+# ========================
+PIYASA_EMIR_MIN_GUVEN = 80     # Bunun altında güvenle piyasa emri verilmez, limite çevrilir
+EMIR_GECERLILIK_DK = 45        # Dolmayan limit emir bu süre sonunda iptal edilir
+MAX_LIMIT_MESAFE_ATR = 1.0     # Limit fiyat güncel fiyattan en fazla bu kadar ATR uzakta olabilir
 
 LOG_DIZINI = "loglar"
 DURUM_DOSYASI = os.path.join(LOG_DIZINI, f"ai_durum_{MOD}.json")

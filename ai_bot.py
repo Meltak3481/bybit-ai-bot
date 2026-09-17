@@ -81,7 +81,8 @@ def nabiz_yaz(borsa, durum):
     """Botun yaşadığını dışarıdan görebilmek için son çalışma zamanı dosyaya yazılır."""
     with open(os.path.join(A.LOG_DIZINI, f"nabiz_{A.MOD}.txt"), "w", encoding="utf-8") as f:
         f.write(f"{zaman_metni()} | bakiye {borsa.bakiye():.2f} USDT | "
-                f"açık pozisyon {len(borsa.pozisyonlar())} | gün PnL {durum.get('gun_pnl', 0):+.2f}\n")
+                f"açık pozisyon {len(borsa.pozisyonlar())} | bekleyen emir {len(borsa.bekleyenler())} | "
+                f"gün PnL {durum.get('gun_pnl', 0):+.2f}\n")
 
 
 def gun_kontrol(durum, bakiye):
@@ -118,6 +119,14 @@ def performans_ozeti(islemler):
             f"şu an {seri} {'kazanç' if son_yon else 'kayıp'} serisi")
 
 
+def mesajlari_isle(durum, mesajlar):
+    """Gözcü mesajlarını yazar; dolan limit emirler günlük işlem sayacına eklenir."""
+    for mesaj in mesajlar:
+        print(f"  {mesaj}")
+        if "DOLDU" in mesaj:
+            durum["gun_islem_sayisi"] = durum.get("gun_islem_sayisi", 0) + 1
+
+
 def pozisyon_gorunumu(pozisyonlar, veriler):
     gorunum = []
     for sembol, p in pozisyonlar.items():
@@ -137,7 +146,15 @@ def pozisyon_gorunumu(pozisyonlar, veriler):
     return gorunum
 
 
-def istem_olustur(veriler, pozisyonlar, durum, bakiye, engel):
+def bekleyen_gorunumu(bekleyenler, veriler):
+    return [{"sembol": s, "yon": e["yon"], "limit_fiyat": piyasa.yuv(e["fiyat"]),
+             "stop_loss": e["sl"], "take_profit": e["tp"],
+             "uzaklik_yuzde": round((veriler[s]["fiyat"] / e["fiyat"] - 1) * 100, 2) if s in veriler else None,
+             "bekleme_dk": (simdi_ms() - e["olusturma_ms"]) // 60000}
+            for s, e in bekleyenler.items()]
+
+
+def istem_olustur(veriler, pozisyonlar, bekleyenler, durum, bakiye, engel):
     son = [{k: i[k] for k in ("sembol", "yon", "r", "sebep", "guven", "sure_dk")}
            for i in durum["son_islemler"][-10:]]
     bolumler = [
@@ -147,6 +164,7 @@ def istem_olustur(veriler, pozisyonlar, durum, bakiye, engel):
         f"Performansın: {performans_ozeti(durum['son_islemler'])}",
         f"Yeni giriş: {'KAPALI — ' + engel + ' (yalnızca TUT/KAPAT/BEKLE anlamlı)' if engel else 'açık'}",
         "Açık pozisyonlar:\n" + json.dumps(pozisyon_gorunumu(pozisyonlar, veriler), ensure_ascii=False),
+        "Bekleyen limit emirler:\n" + json.dumps(bekleyen_gorunumu(bekleyenler, veriler), ensure_ascii=False),
         "Son kapanan işlemler (eskiden yeniye):\n" + (json.dumps(son, ensure_ascii=False) if son else "yok"),
         "Piyasa verisi:\n" + "\n".join(json.dumps(v, ensure_ascii=False, separators=(",", ":"))
                                        for v in veriler.values()),
@@ -171,17 +189,17 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
     kapananlari_isle(durum, borsa.bosluk_tara(mumlar15))
     kapananlar, mesajlar = borsa.gozcu({s: v["fiyat"] for s, v in veriler.items()}, kurallar)
     kapananlari_isle(durum, kapananlar)
-    for mesaj in mesajlar:
-        print(f"  KÂR KİLİDİ: {mesaj}")
+    mesajlari_isle(durum, mesajlar)
     bakiye = borsa.bakiye()
     durum["son_bakiye"] = bakiye
     durum["zirve_bakiye"] = max(durum.get("zirve_bakiye") or bakiye, bakiye)
     # Erken analiz tetiklemesi için referans: bu andaki fiyat ve oynaklık
     durum["son_analiz"] = {s: {"fiyat": v["fiyat"], "atr_yuzde": v["15dk"]["atr_yuzde"]} for s, v in veriler.items()}
     durum["son_analiz_ts"] = time.time()
-    pozisyonlar = borsa.pozisyonlar()
-    engel = risk_kalkani.genel_giris_engeli(durum, pozisyonlar)
-    istem = istem_olustur(veriler, pozisyonlar, durum, bakiye, engel)
+    pozisyonlar, bekleyenler = borsa.pozisyonlar(), borsa.bekleyenler()
+    mesgul = dict(pozisyonlar, **bekleyenler)  # Bekleyen emir de pozisyon yeri tutar
+    engel = risk_kalkani.genel_giris_engeli(durum, mesgul)
+    istem = istem_olustur(veriler, pozisyonlar, bekleyenler, durum, bakiye, engel)
 
     if istem_goster:
         print(ai_beyin.SISTEM)
@@ -216,14 +234,20 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
                 sonuclar.append(sonuc)
                 print(f"  [{sembol}] {eylem:5} | {sonuc['not']}")
                 continue
+            if sembol in bekleyenler:  # Yeni karar eskisinin yerini alır
+                _, mesaj = borsa.iptal(sembol, "AI emri yeniledi")
+                print(f"  {mesaj}")
+                mesgul.pop(sembol, None)
             plan, sebep = risk_kalkani.giris_denetle(
-                karar, taze, kurallar[sembol], durum, bakiye, pozisyonlar, simdi_ms())
+                karar, taze, veriler[sembol]["15dk"]["atr"], kurallar[sembol],
+                durum, bakiye, mesgul, simdi_ms())
             if plan:
                 ok, mesaj = borsa.ac(plan)
                 sonuc.update({"uygulandi": ok, "plan": plan, "not": mesaj})
-                if ok:
+                if ok and plan["tip"] == "PIYASA":
                     durum["gun_islem_sayisi"] += 1
-                    pozisyonlar = borsa.pozisyonlar()
+                pozisyonlar, bekleyenler = borsa.pozisyonlar(), borsa.bekleyenler()
+                mesgul = dict(pozisyonlar, **bekleyenler)
             else:
                 sonuc["not"] = sebep
         elif eylem == "KAPAT":
@@ -237,13 +261,19 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
                 pozisyonlar = borsa.pozisyonlar()
             else:
                 sonuc["not"] = "Kapatılacak pozisyon yok"
+        if eylem in ("BEKLE", "KAPAT") and sembol in borsa.bekleyenler():
+            # Kurulum artık geçerli değilse bekleyen emir de durmamalı
+            _, mesaj = borsa.iptal(sembol, f"AI kararı: {eylem}")
+            print(f"  {mesaj}")
+            mesgul.pop(sembol, None)
         sonuclar.append(sonuc)
 
         etiket = "UYGULANDI" if sonuc["uygulandi"] else (sonuc.get("not") or "-")
         print(f"  [{sembol}] {eylem:5} güven {karar['guven']:3} | {karar['rejim']} | {etiket}")
         print(f"      {karar['gerekce']}")
 
-    print(f"  Bakiye {borsa.bakiye():.2f} USDT")
+    print(f"  Bakiye {borsa.bakiye():.2f} USDT | açık {len(borsa.pozisyonlar())} | "
+          f"bekleyen emir {len(borsa.bekleyenler())}")
     jsonl_ekle(A.KARAR_LOGU, {"zaman": zaman_metni(), "istem": istem, "ai": cikti,
                               "sonuclar": sonuclar, "kullanim": kullanim})
 
@@ -258,8 +288,7 @@ def gozcu_turu(public, borsa, kurallar, durum):
     fiyatlar = guncel_fiyatlar(public, A.COINLER)
     kapananlar, mesajlar = borsa.gozcu(fiyatlar, kurallar)
     kapananlari_isle(durum, kapananlar)
-    for mesaj in mesajlar:
-        print(f"  KÂR KİLİDİ: {mesaj}")
+    mesajlari_isle(durum, mesajlar)
     nabiz_yaz(borsa, durum)
 
     if time.time() - durum.get("son_erken_analiz", 0) < A.ERKEN_ANALIZ_MIN_ARA_DK * 60:

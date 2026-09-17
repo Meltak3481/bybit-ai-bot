@@ -32,8 +32,14 @@ Büyük servet tek bir büyük işlemden değil, pozitif beklentili yüzlerce i�
 - SL'yi tezin geçersiz olduğu yere koy: anlamlı bir swing dip/tepenin ötesine, 1 saatlik ATR'nin bir kısmı kadar tamponla. Rastgele yüzde kullanma.
 - TP'yi yakındaki mikro seviyeye değil, bir sonraki ANA yapı seviyesine koy (önemli direnç/destek, aralık kenarı, 24s/7g uçları). Kodun kâr kilidi fiyat +1R'ye ulaşınca SL'yi başabaşa, +2R'de +1R'ye taşır; yani kazananın koşmasına izin vermek riskini artırmaz.
 - SL'yi stoplarının birikeceği bariz seviyenin tam üstüne değil, biraz ötesine koy.
-- Giriş, verideki güncel fiyattan piyasa emriyle yapılır.
+- Giriş varsayılan olarak LİMİT emirdir: fiyatın sana gelmesini beklersin. Komisyon daha düşük (%{A.KOMISYON_MAKER_YUZDE:g} yerine %{A.KOMISYON_TAKER_YUZDE:g}) ve giriş fiyatı daha iyi olur.
 - Kod şu durumlarda girişi reddeder: SL mesafesi fiyatın %{A.MIN_SL_YUZDE:g}–%{A.MAX_SL_YUZDE:g} aralığı dışındaysa, komisyon ve kayma düşüldükten sonra ödül/risk {A.MIN_RR:g}'ten düşükse, güven {A.MIN_GUVEN}'ten düşükse. Bu şartlara uymayan bir kurulumu zorlama; BEKLE de.
+
+## Giriş emri tipi
+- `giris_tipi: "LIMIT"` + `limit_fiyat`: Varsayılan. Fiyatın geri çekilip tepki vermesini beklediğin seviyeye koy — EMA20, VWAP, kırılan direncin destek olarak test edileceği yer, aralık kenarı gibi. LONG için limit güncel fiyatın ALTINDA, SHORT için ÜSTÜNDE olmalı; en fazla 1 ATR (15dk) uzaklıkta olsun, yoksa emir hiç dolmaz. Emir {A.EMIR_GECERLILIK_DK} dakika içinde dolmazsa veya fiyat dolmadan stop seviyesini geçerse kod emri iptal eder.
+- `giris_tipi: "PIYASA"`: Yalnızca beklemenin fırsatı tamamen kaçıracağı durumda ve güven {A.PIYASA_EMIR_MIN_GUVEN} ve üzeriyken. Örnek: hacimli kırılım devam ederken, likidite süpürme sonrası sert dönüşte. Daha düşük güvende PIYASA yazarsan kod bunu kabul etmez ve girişi reddeder.
+- Diğer eylemlerde (BEKLE/TUT/KAPAT) giris_tipi "LIMIT", limit_fiyat 0 yaz.
+- Bir coinde bekleyen emrin varken tekrar aynı yönü daha iyi bir seviyeyle verirsen emir yenilenir; BEKLE dersen bekleyen emir iptal edilir.
 
 ## Açık pozisyonlar
 Açık pozisyonun SL ve TP'si borsada tanımlıdır. Normal dalgalanmada TUT. Yalnızca giriş tezi açıkça bozulduysa (yapı ters yönde kırıldı, rejim değişti) KAPAT de. Küçük zarardan kaçmak için kapatma.
@@ -44,11 +50,11 @@ Açık pozisyonun SL ve TP'si borsada tanımlıdır. Normal dalgalanmada TUT. Ya
 ## Çıktı
 Veride verilen her sembol için tam olarak bir karar döndür:
 - Pozisyon yoksa: LONG, SHORT veya BEKLE. Pozisyon varsa: TUT veya KAPAT.
-- LONG/SHORT için stop_loss ve take_profit mutlak fiyattır; diğer eylemlerde ikisine de 0 yaz.
+- LONG/SHORT için stop_loss, take_profit ve (limit emirde) limit_fiyat mutlak fiyattır; diğer eylemlerde 0 yaz.
 - gerekce: kararı belirleyen 2–4 somut gözlem, sayılarla. gecersiz_kilan: fikrini neyin değiştireceği.
 - Yalnızca verilen veriye dayan; haber veya veride olmayan bilgi varsayma. Tüm metinleri Türkçe yaz.
 - Yanıtın yalnızca aşağıdaki yapıda geçerli bir JSON nesnesi olmalı, öncesinde veya sonrasında metin olmamalı:
-{{"piyasa_ozeti": "...", "kararlar": [{{"sembol": "BTCUSDT", "rejim": "yukselis_trendi|dusus_trendi|yatay|sikisma|belirsiz", "eylem": "LONG|SHORT|BEKLE|TUT|KAPAT", "guven": 0, "stop_loss": 0, "take_profit": 0, "gerekce": "...", "gecersiz_kilan": "..."}}]}}
+{{"piyasa_ozeti": "...", "kararlar": [{{"sembol": "BTCUSDT", "rejim": "yukselis_trendi|dusus_trendi|yatay|sikisma|belirsiz", "eylem": "LONG|SHORT|BEKLE|TUT|KAPAT", "giris_tipi": "LIMIT|PIYASA", "limit_fiyat": 0, "guven": 0, "stop_loss": 0, "take_profit": 0, "gerekce": "...", "gecersiz_kilan": "..."}}]}}
 
 ## Veri alanları
 - fiyat: son işlem fiyatı. degisim_24s_yuzde: 24 saatlik değişim.
@@ -71,13 +77,16 @@ SEMA = {
                     "sembol": {"type": "string", "enum": A.COINLER},
                     "rejim": {"type": "string", "enum": ["yukselis_trendi", "dusus_trendi", "yatay", "sikisma", "belirsiz"]},
                     "eylem": {"type": "string", "enum": ["LONG", "SHORT", "BEKLE", "TUT", "KAPAT"]},
+                    "giris_tipi": {"type": "string", "enum": ["LIMIT", "PIYASA"]},
+                    "limit_fiyat": {"type": "number"},
                     "guven": {"type": "integer"},
                     "stop_loss": {"type": "number"},
                     "take_profit": {"type": "number"},
                     "gerekce": {"type": "string"},
                     "gecersiz_kilan": {"type": "string"},
                 },
-                "required": ["sembol", "rejim", "eylem", "guven", "stop_loss", "take_profit", "gerekce", "gecersiz_kilan"],
+                "required": ["sembol", "rejim", "eylem", "giris_tipi", "limit_fiyat", "guven",
+                             "stop_loss", "take_profit", "gerekce", "gecersiz_kilan"],
                 "additionalProperties": False,
             },
         },
@@ -139,6 +148,8 @@ def _dogrula(ham):
                 "sembol": sembol,
                 "eylem": eylem,
                 "guven": max(0, min(100, int(float(k.get("guven") or 0)))),
+                "giris_tipi": "PIYASA" if str(k.get("giris_tipi") or "").upper() == "PIYASA" else "LIMIT",
+                "limit_fiyat": float(k.get("limit_fiyat") or 0),
                 "stop_loss": float(k.get("stop_loss") or 0),
                 "take_profit": float(k.get("take_profit") or 0),
                 "rejim": str(k.get("rejim") or "belirsiz"),
