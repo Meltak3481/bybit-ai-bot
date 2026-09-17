@@ -96,7 +96,27 @@ _basit_modeller = set()
 
 
 class AIHatasi(Exception):
-    pass
+    def __init__(self, mesaj, gecici=False):
+        super().__init__(mesaj)
+        self.gecici = gecici
+
+
+def _hata_mesaji(r):
+    try:
+        govde = r.json()
+        govde = govde[0] if isinstance(govde, list) else govde
+        return govde["error"]["message"][:160]
+    except Exception:
+        return r.text[:160]
+
+
+def _gonder(s, anahtar, istem, basit):
+    """Geçici sunucu yoğunluğunda (5xx) aynı modeli artan beklemeyle yeniden dener."""
+    for deneme in range(A.AI_YOGUNLUK_TEKRAR + 1):
+        r = _istek(s, anahtar, istem, basit)
+        if r.status_code < 500 or deneme == A.AI_YOGUNLUK_TEKRAR:
+            return r
+        time.sleep(A.AI_YOGUNLUK_BEKLEME_SN * (deneme + 1))
 
 
 def _json_ayikla(metin):
@@ -158,16 +178,21 @@ def _istek(s, anahtar, istem, basit):
 def _saglayiciyi_dene(s, anahtar, istem):
     anahtar_id = (s["taban_url"], s["model"])
     basit = anahtar_id in _basit_modeller
-    r = _istek(s, anahtar, istem, basit=basit)
+    r = _gonder(s, anahtar, istem, basit=basit)
     if r.status_code == 400 and not basit:
-        r = _istek(s, anahtar, istem, basit=True)
+        r = _gonder(s, anahtar, istem, basit=True)
         if r.status_code == 200:
             _basit_modeller.add(anahtar_id)
     if r.status_code == 429:
         _dinlenme[anahtar_id] = time.time() + A.AI_LIMIT_BEKLEME_DK * 60
         raise AIHatasi("limit doldu (429)")
+    if r.status_code == 404:
+        _dinlenme[anahtar_id] = time.time() + 24 * 3600  # Model kapatılmış; boşuna denenmez
+        raise AIHatasi(f"model yok (404): {_hata_mesaji(r)}")
+    if r.status_code >= 500:
+        raise AIHatasi(f"yoğun ({r.status_code})", gecici=True)
     if r.status_code != 200:
-        raise AIHatasi(f"HTTP {r.status_code}: {r.text[:200]}")
+        raise AIHatasi(f"HTTP {r.status_code}: {_hata_mesaji(r)}")
     veri = r.json()
     secim = (veri.get("choices") or [{}])[0]
     metin = (secim.get("message") or {}).get("content") or ""
@@ -182,21 +207,37 @@ def _saglayiciyi_dene(s, anahtar, istem):
     }
 
 
-def karar_al(istem):
-    hatalar = []
+def _zinciri_dene(istem):
+    hatalar, gecici_var = [], False
     for s in A.AI_SAGLAYICILAR:
-        etiket = f"{s['ad']}/{s['model']}"
+        etiket = s["model"]
         anahtar = os.environ.get(s["anahtar_env"])
         if not anahtar:
             continue
         if _dinlenme.get((s["taban_url"], s["model"]), 0) > time.time():
-            hatalar.append(f"{etiket}: limit beklemesinde")
+            hatalar.append(f"{etiket}: beklemede")
             continue
         try:
-            return _saglayiciyi_dene(s, anahtar, istem)
-        except (AIHatasi, requests.RequestException, ValueError) as e:
+            return _saglayiciyi_dene(s, anahtar, istem), hatalar
+        except AIHatasi as e:
             hatalar.append(f"{etiket}: {e}")
-    raise AIHatasi("Hiçbir yapay zeka yanıt vermedi → " + " | ".join(hatalar or ["tanımlı API anahtarı yok"]))
+            gecici_var = gecici_var or e.gecici
+        except (requests.RequestException, ValueError) as e:
+            hatalar.append(f"{etiket}: {e}")
+            gecici_var = True
+        print(f"  {hatalar[-1]} → sıradaki model")
+    return None, (hatalar, gecici_var)
+
+
+def karar_al(istem):
+    sonuc, bilgi = _zinciri_dene(istem)
+    if sonuc is None and bilgi[1]:
+        print(f"  Tüm modeller geçici hata verdi; {A.AI_ZINCIR_TEKRAR_SN} sn sonra bir kez daha deneniyor")
+        time.sleep(A.AI_ZINCIR_TEKRAR_SN)
+        sonuc, bilgi = _zinciri_dene(istem)
+    if sonuc is None:
+        raise AIHatasi("Hiçbir yapay zeka yanıt vermedi → " + " | ".join(bilgi[0] or ["tanımlı API anahtarı yok"]))
+    return sonuc
 
 
 def baslangic_kontrolu():

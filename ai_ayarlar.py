@@ -30,7 +30,11 @@ AI_SAGLAYICILAR = [
     {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
      "model": "gemini-3.7-flash", "ekstra": {"reasoning_effort": "high"}},
     {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
-     "model": "gemini-2.5-flash", "ekstra": {"reasoning_effort": "high"}},
+     "model": "gemini-3.6-flash", "ekstra": {"reasoning_effort": "high"}},
+    {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
+     "model": "gemini-3.5-flash", "ekstra": {"reasoning_effort": "high"}},
+    {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
+     "model": "gemini-3.5-flash-lite", "ekstra": {}},
     # İleride ek ücretsiz yedek istenirse (model adını sitesinden kontrol et):
     # {"ad": "openrouter", "taban_url": "https://openrouter.ai/api/v1", "anahtar_env": "OPENROUTER_API_KEY",
     #  "model": "<openrouter.ai/models?q=free listesinden bir model>", "ekstra": {}},
@@ -39,6 +43,9 @@ AI_SAGLAYICILAR = [
 ]
 AI_ZAMAN_ASIMI_SN = 240
 AI_LIMIT_BEKLEME_DK = 60  # 429 (limit doldu) alan model bu süre denenmez
+AI_YOGUNLUK_TEKRAR = 2    # 503 (geçici yoğunluk) alan model kaç kez yeniden denensin
+AI_YOGUNLUK_BEKLEME_SN = 20  # 1. tekrar 20 sn, 2. tekrar 40 sn sonra
+AI_ZINCIR_TEKRAR_SN = 120  # Tüm modeller geçici hata verdiyse zincir bu kadar sonra bir kez daha denenir
 
 # ========================
 # RİSK KALKANI — AI bunları aşamaz
