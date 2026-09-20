@@ -55,6 +55,7 @@ GOLGE_BASLANGIC_BAKIYE = 1000.0
 RISK_YUZDE = 1.0               # İşlem başına: SL olursa bakiyenin en fazla %1'i
 KALDIRAC = 5
 MAX_ACIK_POZISYON = 2
+TEMINAT_KULLANIM_ORANI = 0.8   # Teminatın en fazla %80'i pozisyonlara bağlanır
 MIN_GUVEN = 65
 MIN_RR = 1.5                   # Komisyon + kayma düşüldükten sonraki ödül/risk
 MIN_SL_YUZDE = 0.4

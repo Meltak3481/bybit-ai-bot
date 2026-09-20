@@ -86,7 +86,8 @@ def giris_denetle(karar, fiyat, atr, kural, durum, bakiye, pozisyonlar, simdi_ms
         risk_yuzde /= 2  # Düşüşteyken küçül: kayıp serisinde hesabı korur
     risk_usd = bakiye * risk_yuzde / 100
     miktar = risk_usd / sl_mesafe
-    max_deger = bakiye * A.KALDIRAC / A.MAX_ACIK_POZISYON
+    # Teminatın tamamı kullanılmaz; komisyon, funding ve fiyat dalgalanması için pay bırakılır
+    max_deger = bakiye * A.KALDIRAC * A.TEMINAT_KULLANIM_ORANI / A.MAX_ACIK_POZISYON
     miktar = adima_yuvarla(min(miktar, max_deger / fiyat), kural["adim"])
     if miktar < kural["min_miktar"] or miktar * fiyat < kural["min_deger"]:
         return None, f"Miktar ({miktar}) borsa minimumunun altında"

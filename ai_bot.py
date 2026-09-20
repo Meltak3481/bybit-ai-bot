@@ -43,6 +43,9 @@ def durum_kaydet(durum):
 
 
 def jsonl_ekle(yol, kayit):
+    # Log dosyası çok büyürse arşivle; aylar sonra tek dosya devasa olmasın
+    if os.path.exists(yol) and os.path.getsize(yol) > 50 * 1024 * 1024:
+        os.replace(yol, f"{yol}.{datetime.now(timezone.utc):%Y%m%d}")
     with open(yol, "a", encoding="utf-8") as f:
         f.write(json.dumps(kayit, ensure_ascii=False) + "\n")
 
@@ -191,9 +194,14 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
 
     gun_kontrol(durum, borsa.bakiye())
     kapananlari_isle(durum, borsa.bosluk_tara(mumlar15))
-    kapananlar, mesajlar = borsa.gozcu({s: v["fiyat"] for s, v in veriler.items()}, kurallar)
+    fiyatlar = {s: v["fiyat"] for s, v in veriler.items()}
+    kapananlar, mesajlar = borsa.gozcu(fiyatlar, kurallar)
     kapananlari_isle(durum, kapananlar)
     mesajlari_isle(durum, mesajlar)
+    mesajlari_isle(durum, borsa.funding_isle(
+        fiyatlar, {s: (v["turev"] or {}).get("funding_yuzde") for s, v in veriler.items()}))
+    # Süresi dolmuş bekleme kayıtları birikmesin
+    durum["bekleme"] = {k: v for k, v in durum["bekleme"].items() if v > simdi_ms()}
     bakiye = borsa.bakiye()
     durum["son_bakiye"] = bakiye
     durum["zirve_bakiye"] = max(durum.get("zirve_bakiye") or bakiye, bakiye)

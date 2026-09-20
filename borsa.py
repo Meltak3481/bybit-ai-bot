@@ -156,6 +156,23 @@ class GolgeBorsa:
                 mesajlar.append(mesaj)
         return kapananlar, mesajlar
 
+    def funding_isle(self, fiyatlar, oranlar):
+        """8 saatlik funding kesintisi. Gerçek borsada otomatik yapılır, gölgede elle uygulanır."""
+        mesajlar, simdi, periyot = [], simdi_ms(), 8 * 3_600_000
+        for sembol, p in self.d["pozisyonlar"].items():
+            oran, fiyat = oranlar.get(sembol), fiyatlar.get(sembol)
+            if oran is None or not fiyat:
+                continue
+            son = p.get("son_funding_ms") or p["acilis_ms"]
+            adet = simdi // periyot - son // periyot
+            if adet <= 0:
+                continue
+            tutar = fiyat * p["miktar"] * (oran / 100) * adet * (1 if p["yon"] == "LONG" else -1)
+            self.d["bakiye"] -= tutar
+            p["son_funding_ms"] = simdi
+            mesajlar.append(f"{sembol} funding {-tutar:+.3f} USDT")
+        return mesajlar
+
     def bosluk_tara(self, mumlar15):
         """Bot kapalıyken olanları kapanmış mumlardan tamamlar (yeniden başlatma boşluğu)."""
         kapananlar = []
@@ -363,6 +380,9 @@ class GercekBorsa:
             except Exception as e:
                 mesajlar.append(f"{sembol} SL taşınamadı: {e}")
         return self._kapananlar(), mesajlar
+
+    def funding_isle(self, fiyatlar, oranlar):
+        return []  # Gerçek hesapta funding borsa tarafından otomatik kesilir
 
     def bosluk_tara(self, mumlar15):
         return self._kapananlar()
