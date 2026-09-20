@@ -86,8 +86,8 @@ KAYMA_YUZDE = 0.02             # Piyasa emrinde kayma, tek yön (limit emirde ka
 # Piyasa emri yalnızca AI çok güvendiğinde ve beklemenin fırsatı kaçıracağı durumlarda.
 # ========================
 PIYASA_EMIR_MIN_GUVEN = 80     # Bunun altında güvenle piyasa emri verilmez, limite çevrilir
-EMIR_GECERLILIK_DK = 45        # Dolmayan limit emir bu süre sonunda iptal edilir
-MAX_LIMIT_MESAFE_ATR = 1.0     # Limit fiyat güncel fiyattan en fazla bu kadar ATR uzakta olabilir
+EMIR_GECERLILIK_DK = 60        # Dolmayan limit emir bu süre sonunda iptal edilir
+MAX_LIMIT_MESAFE_ATR = 1.5     # Limit fiyat güncel fiyattan en fazla bu kadar ATR uzakta olabilir
 
 LOG_DIZINI = "loglar"
 DURUM_DOSYASI = os.path.join(LOG_DIZINI, f"ai_durum_{MOD}.json")
