@@ -155,6 +155,7 @@ def bekleyen_gorunumu(bekleyenler, veriler):
 
 
 def istem_olustur(veriler, pozisyonlar, bekleyenler, durum, bakiye, engel):
+    redler = durum.get("son_redler") or []
     son = [{k: i[k] for k in ("sembol", "yon", "r", "sebep", "guven", "sure_dk")}
            for i in durum["son_islemler"][-10:]]
     bolumler = [
@@ -163,6 +164,9 @@ def istem_olustur(veriler, pozisyonlar, bekleyenler, durum, bakiye, engel):
         f"{durum['gun_islem_sayisi']} işlem, gerçekleşen PnL {durum['gun_pnl']:+.2f} USDT",
         f"Performansın: {performans_ozeti(durum['son_islemler'])}",
         f"Yeni giriş: {'KAPALI — ' + engel + ' (yalnızca TUT/KAPAT/BEKLE anlamlı)' if engel else 'açık'}",
+        ("Geçen turda risk kalkanının REDDETTİĞİ kararların sebepleri (aynı hatayı tekrarlama; "
+         "kurulumu kurallara uyacak şekilde düzelt ya da BEKLE de):\n" + json.dumps(redler, ensure_ascii=False))
+        if redler else "Geçen turda reddedilen karar yok.",
         "Açık pozisyonlar:\n" + json.dumps(pozisyon_gorunumu(pozisyonlar, veriler), ensure_ascii=False),
         "Bekleyen limit emirler:\n" + json.dumps(bekleyen_gorunumu(bekleyenler, veriler), ensure_ascii=False),
         "Son kapanan işlemler (eskiden yeniye):\n" + (json.dumps(son, ensure_ascii=False) if son else "yok"),
@@ -272,6 +276,9 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
         print(f"  [{sembol}] {eylem:5} güven {karar['guven']:3} | {karar['rejim']} | {etiket}")
         print(f"      {karar['gerekce']}")
 
+    durum["son_redler"] = [{"sembol": s["sembol"], "eylem": s["eylem"], "red_sebebi": s.get("not")}
+                           for s in sonuclar
+                           if s["eylem"] in ("LONG", "SHORT") and not s["uygulandi"] and s.get("not")]
     print(f"  Bakiye {borsa.bakiye():.2f} USDT | açık {len(borsa.pozisyonlar())} | "
           f"bekleyen emir {len(borsa.bekleyenler())}")
     jsonl_ekle(A.KARAR_LOGU, {"zaman": zaman_metni(), "istem": istem, "ai": cikti,
