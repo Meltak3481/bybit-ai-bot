@@ -19,4 +19,4 @@ chmod 600 anahtarlar.env  # Dosyayı yalnızca bu Mac kullanıcısı okuyabilir
 
 export AI_BOT_MOD="${AI_BOT_MOD:-golge}"
 echo "AI botu başlıyor — mod: $AI_BOT_MOD (durdurmak için Ctrl+C)"
-python3 -W ignore ai_bot.py "$@"
+python3 -u -W ignore ai_bot.py "$@"   # -u: log anında yazılsın, tamponlanmasın
