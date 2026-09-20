@@ -26,26 +26,25 @@ BYBIT_API_SECRET = os.environ.get("BYBIT_API_SECRET", "")
 # ========================
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 AI_SAGLAYICILAR = [
-    {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
-     "model": "gemini-3.8-flash", "ekstra": {"reasoning_effort": "high"}},
-    {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
-     "model": "gemini-3.7-flash", "ekstra": {"reasoning_effort": "high"}},
+    # Sıra gerçek sonuçlara göre: 3.8 ve 3.7 sürekli yoğun (503), cevabı 3.6 veriyor.
     {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
      "model": "gemini-3.6-flash", "ekstra": {"reasoning_effort": "high"}},
     {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
      "model": "gemini-3.5-flash", "ekstra": {"reasoning_effort": "high"}},
+    {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
+     "model": "gemini-3.7-flash", "ekstra": {"reasoning_effort": "high"}},
+    {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
+     "model": "gemini-3.8-flash", "ekstra": {"reasoning_effort": "high"}},
     {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
      # Lite zayıf bir yedektir: açık pozisyonları yönetir ama YENİ işlem açamaz
      "model": "gemini-3.5-flash-lite", "ekstra": {}, "yeni_giris": False},
     # İleride ek ücretsiz yedek istenirse (model adını sitesinden kontrol et):
     # {"ad": "openrouter", "taban_url": "https://openrouter.ai/api/v1", "anahtar_env": "OPENROUTER_API_KEY",
     #  "model": "<openrouter.ai/models?q=free listesinden bir model>", "ekstra": {}},
-    # {"ad": "groq", "taban_url": "https://api.groq.com/openai/v1", "anahtar_env": "GROQ_API_KEY",
-    #  "model": "<console.groq.com/docs/models listesinden bir model>", "ekstra": {}},
 ]
 AI_ZAMAN_ASIMI_SN = 240
 AI_LIMIT_BEKLEME_DK = 60  # 429 (limit doldu) alan model bu süre denenmez
-AI_YOGUNLUK_TEKRAR = 2    # 503 (geçici yoğunluk) alan model kaç kez yeniden denensin
+AI_YOGUNLUK_TEKRAR = 1    # 503 (geçici yoğunluk) alan model kaç kez yeniden denensin
 AI_YOGUNLUK_BEKLEME_SN = 20  # 1. tekrar 20 sn, 2. tekrar 40 sn sonra
 AI_ZINCIR_TEKRAR_SN = 120  # Tüm modeller geçici hata verdiyse zincir bu kadar sonra bir kez daha denenir
 
