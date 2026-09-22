@@ -19,6 +19,14 @@ BYBIT_API_KEY = os.environ.get("BYBIT_API_KEY", "")
 BYBIT_API_SECRET = os.environ.get("BYBIT_API_SECRET", "")
 
 # ========================
+# BEYİN SEÇİMİ
+#   yerel     : Karar tamamen kodun kural motorundan (kurulumlar.py + yerel_beyin.py).
+#               Dış API, anahtar, kota, gecikme yok.
+#   ai        : Karar dil modelinden; model cevap vermezse yerel beyne düşer.
+# ========================
+BEYIN = os.environ.get("AI_BOT_BEYIN", "yerel")
+
+# ========================
 # YAPAY ZEKA — ücretsiz, OpenAI uyumlu API'ler
 # Sırayla denenir: biri limite takılır veya hata verirse sıradakine geçilir.
 # Her Gemini modelinin ücretsiz limiti ayrıdır; bu yüzden zincir aynı anahtarla uzar.

@@ -163,7 +163,8 @@ def coin_verisi(session, sembol):
     }
     # 4 saatlikte MACD gürültülü ve yer kaplıyor; rejim için EMA/ADX yeterli
     ozet["4s"].pop("macd_hist_yuzde_son3")
-    return ozet, df15
+    import kurulumlar
+    return kurulumlar.tara(ozet), df15
 
 
 def borsa_kurallari(session, semboller):

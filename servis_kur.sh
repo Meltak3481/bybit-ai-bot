@@ -7,6 +7,7 @@ DIZIN="$(cd "$(dirname "$0")" && pwd)"
 ETIKET="com.bybit.ai-bot"
 PLIST="$HOME/Library/LaunchAgents/$ETIKET.plist"
 MOD="${AI_BOT_MOD:-golge}"
+BEYIN="${AI_BOT_BEYIN:-yerel}"
 mkdir -p "$HOME/Library/LaunchAgents" "$DIZIN/loglar"
 
 if [ ! -f "$DIZIN/anahtarlar.env" ]; then
@@ -28,6 +29,7 @@ cat > "$PLIST" <<EOF
   <key>StandardErrorPath</key><string>$DIZIN/loglar/bot_hata.log</string>
   <key>EnvironmentVariables</key><dict>
     <key>AI_BOT_MOD</key><string>$MOD</string>
+    <key>AI_BOT_BEYIN</key><string>$BEYIN</string>
     <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
   </dict>
 </dict></plist>
@@ -35,7 +37,7 @@ EOF
 
 launchctl unload "$PLIST" 2>/dev/null || true
 launchctl load "$PLIST"
-echo "Servis kuruldu — mod: $MOD"
+echo "Servis kuruldu — mod: $MOD | beyin: $BEYIN"
 echo "  İzle   : tail -f $DIZIN/loglar/bot_ekran.log"
 echo "  Nabız  : cat $DIZIN/loglar/nabiz_$MOD.txt"
 echo "  Durdur : launchctl unload $PLIST"

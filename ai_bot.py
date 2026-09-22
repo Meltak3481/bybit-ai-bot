@@ -23,6 +23,7 @@ from pybit.unified_trading import HTTP
 
 import ai_ayarlar as A
 import ai_beyin
+import yerel_beyin
 import piyasa
 import risk_kalkani
 from borsa import GolgeBorsa, GercekBorsa, simdi_ms
@@ -219,12 +220,16 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
         print(istem)
         return
 
-    try:
-        cikti, kullanim = ai_beyin.karar_al(istem)
-    except ai_beyin.AIHatasi as e:
-        print(f"  AI hatası — bu döngüde işlem yok: {e}")
-        jsonl_ekle(A.KARAR_LOGU, {"zaman": zaman_metni(), "hata": str(e), "istem": istem})
-        return
+    if A.BEYIN == "yerel":
+        cikti, kullanim = yerel_beyin.karar_al(veriler, pozisyonlar, durum)
+    else:
+        try:
+            cikti, kullanim = ai_beyin.karar_al(istem)
+        except ai_beyin.AIHatasi as e:
+            # Model cevap vermediyse tur boş geçmesin: kural motoru devralır
+            print(f"  AI yanıt vermedi ({e}) → yerel kural motoru devraldı")
+            cikti, kullanim = yerel_beyin.karar_al(veriler, pozisyonlar, durum)
+            kullanim["ai_hatasi"] = str(e)[:200]
 
     print(f"  Beyin: {kullanim['saglayici']}/{kullanim['model']}")
     print(f"  Özet: {cikti['piyasa_ozeti']}")
@@ -341,9 +346,10 @@ def main():
         dongu(public, borsa, kurallar, durum, istem_goster=True)
         return
 
-    print(f"AI botu başladı | mod {A.MOD} | coinler {', '.join(A.COINLER)} | analiz her {A.ANALIZ_ARALIGI_DK} dk"
-          f" | gözcü her {A.GOZCU_ARALIGI_SN} sn")
-    ai_beyin.baslangic_kontrolu()
+    print(f"Bot başladı | mod {A.MOD} | beyin {A.BEYIN} | coinler {', '.join(A.COINLER)} | "
+          f"analiz her {A.ANALIZ_ARALIGI_DK} dk | gözcü her {A.GOZCU_ARALIGI_SN} sn")
+    if A.BEYIN != "yerel":
+        ai_beyin.baslangic_kontrolu()
     while True:
         try:
             dongu(public, borsa, kurallar, durum)
