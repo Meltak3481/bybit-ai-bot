@@ -42,7 +42,7 @@ AI_SAGLAYICILAR = [
     # {"ad": "openrouter", "taban_url": "https://openrouter.ai/api/v1", "anahtar_env": "OPENROUTER_API_KEY",
     #  "model": "<openrouter.ai/models?q=free listesinden bir model>", "ekstra": {}},
 ]
-AI_ZAMAN_ASIMI_SN = 240
+AI_ZAMAN_ASIMI_SN = 120   # Cevap gelmezse boşuna bekleme, sıradaki modele geç
 AI_LIMIT_BEKLEME_DK = 60  # 429 (limit doldu) alan model bu süre denenmez
 AI_YOGUNLUK_TEKRAR = 1    # 503 (geçici yoğunluk) alan model kaç kez yeniden denensin
 AI_YOGUNLUK_BEKLEME_SN = 20  # 1. tekrar 20 sn, 2. tekrar 40 sn sonra
