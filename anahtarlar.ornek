@@ -13,3 +13,7 @@ GEMINI_API_KEY=
 #   * Mümkünse IP kısıtlaması koy (botun çalıştığı internetin IP'si)
 BYBIT_API_KEY=
 BYBIT_API_SECRET=
+
+# DeepSeek (opsiyonel yedek beyin): platform.deepseek.com → API keys
+# Yeni hesaplara 5M token hediye. Boş bırakılırsa bot bu sağlayıcıyı atlar.
+DEEPSEEK_API_KEY=

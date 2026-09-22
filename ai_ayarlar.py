@@ -31,6 +31,10 @@ AI_SAGLAYICILAR = [
      "model": "gemini-3.6-flash", "ekstra": {"reasoning_effort": "high"}},
     {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
      "model": "gemini-3.5-flash", "ekstra": {"reasoning_effort": "high"}},
+    # DeepSeek: Gemini yoğun olduğunda devreye girer. Anahtar yoksa atlanır.
+    # Yeni hesaplara 5M token hediye; sonrası ~5 $/ay. Model adı: platform.deepseek.com
+    {"ad": "deepseek", "taban_url": "https://api.deepseek.com", "anahtar_env": "DEEPSEEK_API_KEY",
+     "model": "deepseek-v4-flash", "ekstra": {}},
     {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
      "model": "gemini-3.7-flash", "ekstra": {"reasoning_effort": "high"}},
     {"ad": "gemini", "taban_url": GEMINI_URL, "anahtar_env": "GEMINI_API_KEY",
