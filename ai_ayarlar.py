@@ -96,6 +96,8 @@ MAX_DUSUS_YUZDE = 20.0         # Zirveden bu kadar düşerse yeni giriş tamamen
 # GÖZCÜ — analiz turları arasında pozisyonları canlı fiyatla izler
 # ========================
 GOZCU_ARALIGI_SN = 60          # Kaç saniyede bir fiyat kontrolü
+BORSA_ZAMAN_ASIMI_SN = 15      # Borsa isteği bu sürede cevap vermezse iptal
+NABIZ_BEKCISI_DK = 6           # Nabız bu kadar süre atmazsa süreç kendini yeniden başlatır
 ERKEN_ANALIZ_ATR_KATI = 1.5    # Fiyat 15dk ATR'sinin bu katı kadar oynarsa analiz öne çekilir
 ERKEN_ANALIZ_MIN_ARA_DK = 10   # İki erken analiz arasında en az bu kadar süre olmalı
 

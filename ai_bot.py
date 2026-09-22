@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 import traceback
 from datetime import datetime, timezone
@@ -29,6 +30,25 @@ import piyasa
 import risk_kalkani
 import strateji_kirilim
 from borsa import GolgeBorsa, GercekBorsa, simdi_ms
+
+
+def nabiz_bekcisi():
+    """Nabız durursa süreç donmuş demektir; kendini kapatır, servis yeniden başlatır.
+
+    Ağ kütüphanesi nadiren cevap beklerken kilitlenebiliyor; zaman aşımı bunu
+    çoğunlukla önler ama garanti değildir. Bu bekçi son güvenlik ağıdır.
+    """
+    yol = os.path.join(A.LOG_DIZINI, f"nabiz_{A.MOD}.txt")
+    while True:
+        time.sleep(60)
+        try:
+            gecen = (time.time() - os.path.getmtime(yol)) / 60
+        except OSError:
+            continue
+        if gecen > A.NABIZ_BEKCISI_DK:
+            print(f"  BEKÇİ: nabız {gecen:.0f} dakikadır atmıyor, süreç yeniden başlatılıyor",
+                  flush=True)
+            os._exit(1)
 
 
 def durum_yukle():
@@ -85,10 +105,13 @@ def guncel_fiyatlar(public, semboller):
 
 def nabiz_yaz(borsa, durum):
     """Botun yaşadığını dışarıdan görebilmek için son çalışma zamanı dosyaya yazılır."""
+    try:
+        detay = (f"bakiye {borsa.bakiye():.2f} USDT | açık pozisyon {len(borsa.pozisyonlar())} | "
+                 f"bekleyen emir {len(borsa.bekleyenler())}")
+    except Exception as e:  # Borsa geçici hata verse de nabız atmalı
+        detay = f"borsa okunamadı ({str(e)[:60]})"
     with open(os.path.join(A.LOG_DIZINI, f"nabiz_{A.MOD}.txt"), "w", encoding="utf-8") as f:
-        f.write(f"{zaman_metni()} | bakiye {borsa.bakiye():.2f} USDT | "
-                f"açık pozisyon {len(borsa.pozisyonlar())} | bekleyen emir {len(borsa.bekleyenler())} | "
-                f"gün PnL {durum.get('gun_pnl', 0):+.2f}\n")
+        f.write(f"{zaman_metni()} | {detay} | gün PnL {durum.get('gun_pnl', 0):+.2f}\n")
 
 
 def gun_kontrol(durum, bakiye):
@@ -363,7 +386,7 @@ def main():
         sys.exit("Canlı mod gerçek para kullanır. Başlatmak için AI_BOT_CANLI_ONAY=EVET tanımla.")
 
     os.makedirs(A.LOG_DIZINI, exist_ok=True)
-    public = HTTP(testnet=False)  # Piyasa verisi her modda gerçek piyasadan
+    public = HTTP(testnet=False, timeout=A.BORSA_ZAMAN_ASIMI_SN)  # Piyasa verisi her modda gerçek piyasadan
     kurallar = piyasa.borsa_kurallari(public, A.COINLER)
     durum = durum_yukle()
     borsa = GolgeBorsa(durum) if A.MOD == "golge" else GercekBorsa(durum)
@@ -372,6 +395,7 @@ def main():
         dongu(public, borsa, kurallar, durum, istem_goster=True)
         return
 
+    threading.Thread(target=nabiz_bekcisi, daemon=True).start()
     print(f"Bot başladı | mod {A.MOD} | beyin {A.BEYIN} | coinler {', '.join(A.COINLER)} | "
           f"analiz her {A.ANALIZ_ARALIGI_DK} dk | gözcü her {A.GOZCU_ARALIGI_SN} sn")
     if A.BEYIN != "yerel":

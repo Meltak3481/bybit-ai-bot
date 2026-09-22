@@ -225,7 +225,8 @@ class GercekBorsa:
         self.meta = durum.setdefault("gercek_meta", {})
         self.bek = durum.setdefault("gercek_bekleyen", {})
         durum.setdefault("gercek_son_kontrol_ms", simdi_ms())
-        self.s = HTTP(demo=(A.MOD == "demo"), api_key=A.BYBIT_API_KEY, api_secret=A.BYBIT_API_SECRET)
+        self.s = HTTP(demo=(A.MOD == "demo"), api_key=A.BYBIT_API_KEY,
+                      api_secret=A.BYBIT_API_SECRET, timeout=A.BORSA_ZAMAN_ASIMI_SN)
 
     def bakiye(self):
         coin = self.s.get_wallet_balance(accountType="UNIFIED", coin="USDT")["result"]["list"][0]["coin"][0]
