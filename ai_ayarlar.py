@@ -9,7 +9,19 @@ import anahtarlar  # noqa: F401 — anahtarlar.env dosyasını ortam değişkenl
 # ========================
 MOD = os.environ.get("AI_BOT_MOD", "golge")
 
-COINLER = ["BTCUSDT", "XRPUSDT", "SOLUSDT"]
+COINLER = ["BTCUSDT", "ETHUSDT", "XRPUSDT", "SOLUSDT", "BNBUSDT"]
+
+# ========================
+# STRATEJİ
+#   kirilim   : 4 saatlik Donchian kırılımı (4 yıl / 5 coin / eğitim-test ayrımlı
+#               testten geçti: ort +0.259R, yıllık ~%31, max düşüş %38)
+#   kurulumlar: 15 dakikalık kurulum tarayıcı (testte negatif çıktı, arşivde duruyor)
+# ========================
+STRATEJI = os.environ.get("AI_BOT_STRATEJI", "kirilim")
+KIRILIM_GIRIS_MUM = 20         # Kaç mumluk aralığın kırılması giriş sayılır
+KIRILIM_CIKIS_MUM = 10         # İz süren stop kaç mumun ucundan hesaplanır
+KIRILIM_SL_ATR = 2.0           # İlk stop mesafesi (ATR katı)
+KIRILIM_HACIM_ESIGI = 1.5      # Kırılım mumunun hacmi ortalamanın kaç katı olmalı
 ANALIZ_ARALIGI_DK = 30  # Ücretsiz günlük limitlere takılmamak için 30 dk
 
 # ========================
@@ -71,7 +83,7 @@ TEMINAT_KULLANIM_ORANI = 0.8   # Teminatın en fazla %80'i pozisyonlara bağlan�
 MIN_GUVEN = 65
 MIN_RR = 1.5                   # Komisyon + kayma düşüldükten sonraki ödül/risk
 MIN_SL_YUZDE = 0.4
-MAX_SL_YUZDE = 3.0
+MAX_SL_YUZDE = 8.0             # 4 saatlik ATR stopları geniştir; boyutlama zaten riski sabitler
 # Kötü günde bot durmaz, küçülür: önce risk yarıya iner, ancak dip sınırda durur
 GUNLUK_KUCULME_YUZDE = 3.0     # Günlük zarar bunu aşarsa işlem riski yarıya iner
 GUNLUK_MAX_ZARAR_YUZDE = 8.0   # Bu dip sınırda o gün yeni giriş yapılmaz
@@ -90,6 +102,9 @@ ERKEN_ANALIZ_MIN_ARA_DK = 10   # İki erken analiz arasında en az bu kadar sür
 # Kâr kilitleme: fiyat +1R'ye ulaşınca SL başabaşa (maliyetler dahil),
 # +2R'de SL +1R'ye, +3R'de +2R'ye... taşınır. Kazananlar koşar, kazanç geri verilmez.
 KAR_KILITLE = True
+KAR_KILIT_BASLANGIC_R = 1.0    # Kâr kilidi kaç R'den sonra devreye girsin
+TEZ_BOZULDU_KAPAT = True       # Rejim ters dönünce pozisyon kapatılsın mı
+KAPALI_KURULUMLAR = []         # Kalıcı olarak kapatılan kurulum adları
 KOMISYON_TAKER_YUZDE = 0.055   # Piyasa emri komisyonu, tek yön
 KOMISYON_MAKER_YUZDE = 0.02    # Limit emri komisyonu, tek yön (daha ucuz)
 KAYMA_YUZDE = 0.02             # Piyasa emrinde kayma, tek yön (limit emirde kayma yok)

@@ -13,6 +13,7 @@ Seçilen göstergeler ve neden:
 import time
 import numpy as np
 import pandas as pd
+import ai_ayarlar as A
 from indikatorler import ema, rsi, atr, macd_histogram, bollinger
 
 ARALIK_MS = {"15": 900_000, "60": 3_600_000, "240": 14_400_000}
@@ -73,6 +74,13 @@ def kompakt_mumlar(df, adet):
          round(float(r.Vol / hacim_ort.loc[i]), 2) if hacim_ort.loc[i] else None]
         for i, r in son.iterrows()
     ]
+
+
+def donchian(df, giris, cikis):
+    """Kırılım stratejisinin kullandığı kanal: son mumlar hariç (kapanmış veriden)."""
+    h, l = df["High"], df["Low"]
+    return {"ust": yuv(h.iloc[-giris - 1:-1].max()), "alt": yuv(l.iloc[-giris - 1:-1].min()),
+            "cikis_ust": yuv(h.iloc[-cikis - 1:-1].max()), "cikis_alt": yuv(l.iloc[-cikis - 1:-1].min())}
 
 
 def zaman_dilimi_ozeti(df, ema_listesi):
@@ -142,12 +150,18 @@ def coin_verisi(session, sembol):
     son24 = df1s.iloc[-24:]
     son7g = df4s.iloc[-42:]
 
+    # Kırılım stratejisi için 4 saatlik kanal ve hacim teyidi
+    hacim_ort4 = df4s["Vol"].iloc[-21:-1].mean()
+    ozet4s = zaman_dilimi_ozeti(df4s, [20, 50, 200])
+    ozet4s["donchian"] = donchian(df4s, A.KIRILIM_GIRIS_MUM, A.KIRILIM_CIKIS_MUM)
+    ozet4s["hacim_orani"] = round(float(df4s["Vol"].iloc[-1] / hacim_ort4), 2) if hacim_ort4 else None
+
     ozet = {
         "sembol": sembol,
         "fiyat": fiyat,
         "degisim_24s_yuzde": round(float(ticker["price24hPcnt"]) * 100, 2),
         "turev": turev_verisi(session, sembol, ticker),
-        "4s": zaman_dilimi_ozeti(df4s, [20, 50, 200]),
+        "4s": ozet4s,
         "1s": zaman_dilimi_ozeti(df1s, [20, 50]),
         "15dk": ozet15,
         "seviyeler": {

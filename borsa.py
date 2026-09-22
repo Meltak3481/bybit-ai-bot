@@ -31,6 +31,7 @@ def islem_kaydi(sembol, p, cikis, net_pnl, sebep, kapanis_ms):
         "sembol": sembol,
         "yon": p["yon"],
         "tip": p.get("tip"),
+        "kurulum": p.get("kurulum"),
         "giris": p["giris"],
         "cikis": cikis,
         "miktar": p["miktar"],
@@ -69,7 +70,8 @@ class GolgeBorsa:
 
     def _pozisyon_ac(self, plan, giris, giris_komisyon):
         self.d["pozisyonlar"][plan["sembol"]] = {
-            "yon": plan["yon"], "tip": plan["tip"], "giris": giris, "miktar": plan["miktar"],
+            "yon": plan["yon"], "tip": plan["tip"], "kurulum": plan.get("kurulum"),
+            "giris": giris, "miktar": plan["miktar"],
             "sl": plan["sl"], "ilk_sl": plan["sl"], "tp": plan["tp"], "risk_usd": plan["risk_usd"],
             "en_iyi": giris, "guven": plan["guven"], "giris_komisyon": giris_komisyon,
             "acilis_ms": simdi_ms(), "kontrol_ms": simdi_ms(),
@@ -94,6 +96,17 @@ class GolgeBorsa:
 
     def kapat(self, sembol, fiyat):
         return True, self._kapat(sembol, fiyat, "AI KAPAT", simdi_ms())
+
+    def stop_tasi(self, sembol, yeni_sl, kural):
+        p = self.d["pozisyonlar"].get(sembol)
+        if not p:
+            return False, None
+        yeni = risk_kalkani.adima_yuvarla(yeni_sl, kural["tick"], ROUND_HALF_UP)
+        ileri = (yeni > p["sl"]) if p["yon"] == "LONG" else (yeni < p["sl"])
+        if not ileri:
+            return False, None
+        eski, p["sl"] = p["sl"], yeni
+        return True, f"{sembol} {eski:.6g} → {yeni:.6g}"
 
     def _bekleyen_kontrol(self, sembol, fiyat, dip=None, tepe=None):
         """Limit emir doldu mu, süresi doldu mu, kurulum bozuldu mu? Mesaj döndürür."""
@@ -261,6 +274,10 @@ class GercekBorsa:
             tpslMode="Full", slTriggerBy="LastPrice", tpTriggerBy="LastPrice",
             slOrderType="Market", tpOrderType="Market", positionIdx=0,
         )
+        if not plan.get("tp"):  # İz süren stratejide sabit hedef yok
+            emir.pop("takeProfit", None)
+            emir.pop("tpTriggerBy", None)
+            emir.pop("tpOrderType", None)
         if piyasa:
             emir["orderType"] = "Market"
         else:
@@ -275,6 +292,7 @@ class GercekBorsa:
             return False, f"Emir reddedildi: {r['retMsg']}"
 
         kayit = {"risk_usd": plan["risk_usd"], "guven": plan["guven"], "tip": plan["tip"],
+                 "kurulum": plan.get("kurulum"),
                  "ilk_sl": plan["sl"], "sl": plan["sl"], "tp": plan["tp"], "en_iyi": plan["fiyat"],
                  "fiyat": plan["fiyat"], "yon": plan["yon"], "miktar": plan["miktar"],
                  "orderId": r["result"]["orderId"], "olusturma_ms": simdi_ms()}
@@ -329,6 +347,21 @@ class GercekBorsa:
         if r["retCode"] != 0:
             return False, f"Kapatma reddedildi: {r['retMsg']}"
         return True, None  # İşlem kaydı borsanın closed-pnl verisinden gelir
+
+    def stop_tasi(self, sembol, yeni_sl, kural):
+        p = self.pozisyonlar().get(sembol)
+        if not p:
+            return False, None
+        yeni = risk_kalkani.adima_yuvarla(yeni_sl, kural["tick"], ROUND_HALF_UP)
+        ileri = (yeni > p["sl"]) if p["yon"] == "LONG" else (yeni < p["sl"])
+        if not ileri:
+            return False, None
+        try:
+            self.s.set_trading_stop(category="linear", symbol=sembol, stopLoss=sayi_metni(yeni),
+                                    slTriggerBy="LastPrice", tpslMode="Full", positionIdx=0)
+        except Exception as e:
+            return False, f"{sembol} stop taşınamadı: {e}"
+        return True, f"{sembol} {p['sl']:.6g} → {yeni:.6g}"
 
     def _bekleyenleri_kontrol(self, pozlar):
         """Limit emir doldu mu, iptal mi oldu, süresi mi doldu?"""
@@ -403,7 +436,7 @@ class GercekBorsa:
             meta = self.meta.pop(k["symbol"], {})
             p = {
                 "yon": "LONG" if k["side"] == "Sell" else "SHORT",  # side = kapatan emrin yönü
-                "tip": meta.get("tip"),
+                "tip": meta.get("tip"), "kurulum": meta.get("kurulum"),
                 "giris": float(k["avgEntryPrice"]), "miktar": float(k["qty"]),
                 "risk_usd": meta.get("risk_usd"), "guven": meta.get("guven"), "acilis_ms": meta.get("acilis_ms"),
             }

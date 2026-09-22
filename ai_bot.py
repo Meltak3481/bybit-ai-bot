@@ -24,8 +24,10 @@ from pybit.unified_trading import HTTP
 import ai_ayarlar as A
 import ai_beyin
 import yerel_beyin
+import ogrenme
 import piyasa
 import risk_kalkani
+import strateji_kirilim
 from borsa import GolgeBorsa, GercekBorsa, simdi_ms
 
 
@@ -207,8 +209,24 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
     mesajlari_isle(durum, mesajlar)
     mesajlari_isle(durum, borsa.funding_isle(
         fiyatlar, {s: (v["turev"] or {}).get("funding_yuzde") for s, v in veriler.items()}))
+    # İz süren stop: kırılım stratejisinde çıkışı bu belirler
+    if A.STRATEJI == "kirilim":
+        for sembol, p in list(borsa.pozisyonlar().items()):
+            if sembol not in veriler or not p.get("sl"):
+                continue
+            yeni = strateji_kirilim.iz_suren_stop(p, veriler[sembol])
+            if yeni:
+                _, mesaj = borsa.stop_tasi(sembol, yeni, kurallar[sembol])
+                if mesaj:
+                    print(f"  İZ SÜREN STOP: {mesaj}")
     # Süresi dolmuş bekleme kayıtları birikmesin
     durum["bekleme"] = {k: v for k, v in durum["bekleme"].items() if v > simdi_ms()}
+    # Öğrenme: kapanan işlemlerden kurulum performansı ve risk çarpanı
+    gecmis = ogrenme.gecmis_yukle(A.ISLEM_LOGU)
+    durum["kurulum_istatistigi"] = ogrenme.istatistik(gecmis)
+    durum["risk_carpani"], carpan_notu = ogrenme.risk_carpani(gecmis)
+    print("  " + ogrenme.ozet(durum["kurulum_istatistigi"], carpan_notu))
+
     bakiye = borsa.bakiye()
     durum["son_bakiye"] = bakiye
     durum["zirve_bakiye"] = max(durum.get("zirve_bakiye") or bakiye, bakiye)
@@ -226,7 +244,9 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
         print(istem)
         return
 
-    if A.BEYIN == "yerel":
+    if A.STRATEJI == "kirilim":
+        cikti, kullanim = strateji_kirilim.karar_al(veriler, pozisyonlar, durum)
+    elif A.BEYIN == "yerel":
         cikti, kullanim = yerel_beyin.karar_al(veriler, pozisyonlar, durum)
     else:
         try:

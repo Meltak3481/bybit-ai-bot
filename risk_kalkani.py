@@ -63,9 +63,12 @@ def giris_denetle(karar, fiyat, atr, kural, durum, bakiye, pozisyonlar, simdi_ms
         giris = fiyat
 
     fiyat = giris  # Bundan sonraki tüm denetimler gerçek giriş fiyatına göre yapılır
-    if yon == "LONG" and not (sl < fiyat < tp):
+    if karar.get("iz_suren"):  # Hedefsiz strateji: sadece stop yönü denetlenir
+        if (sl >= fiyat) if yon == "LONG" else (sl <= fiyat):
+            return None, f"Stop yanlış tarafta (SL {sl}, fiyat {fiyat})"
+    elif yon == "LONG" and not (sl < fiyat < tp):
         return None, f"LONG için SL < fiyat < TP olmalı (SL {sl}, fiyat {fiyat}, TP {tp})"
-    if yon == "SHORT" and not (tp < fiyat < sl):
+    elif yon == "SHORT" and not (tp < fiyat < sl):
         return None, f"SHORT için TP < fiyat < SL olmalı (TP {tp}, fiyat {fiyat}, SL {sl})"
 
     sl_mesafe = abs(fiyat - sl)
@@ -73,12 +76,15 @@ def giris_denetle(karar, fiyat, atr, kural, durum, bakiye, pozisyonlar, simdi_ms
     if not (A.MIN_SL_YUZDE <= sl_yuzde <= A.MAX_SL_YUZDE):
         return None, f"SL mesafesi %{sl_yuzde:.2f}, izin verilen %{A.MIN_SL_YUZDE}-%{A.MAX_SL_YUZDE}"
 
-    # Giriş + çıkış komisyonu ve kayma ödülden düşülür, riske eklenir (çıkış her zaman piyasa emri)
+    # İz süren stoplu stratejide sabit hedef yoktur; ödül/risk şartı uygulanmaz
     giris_maliyet = (A.KOMISYON_MAKER_YUZDE if tip == "LIMIT" else A.KOMISYON_TAKER_YUZDE + A.KAYMA_YUZDE)
     maliyet = fiyat * (giris_maliyet + A.KOMISYON_TAKER_YUZDE + A.KAYMA_YUZDE) / 100
-    rr = (abs(tp - fiyat) - maliyet) / (sl_mesafe + maliyet)
-    if rr < A.MIN_RR:
-        return None, f"Net ödül/risk {rr:.2f} < {A.MIN_RR}"
+    if karar.get("iz_suren"):
+        rr = None
+    else:
+        rr = (abs(tp - fiyat) - maliyet) / (sl_mesafe + maliyet)
+        if rr < A.MIN_RR:
+            return None, f"Net ödül/risk {rr:.2f} < {A.MIN_RR}"
 
     risk_yuzde = A.RISK_YUZDE
     zirve = durum.get("zirve_bakiye") or bakiye
@@ -87,6 +93,7 @@ def giris_denetle(karar, fiyat, atr, kural, durum, bakiye, pozisyonlar, simdi_ms
     gun_limit = durum["gun_baslangic_bakiye"] * A.GUNLUK_KUCULME_YUZDE / 100
     if durum["gun_pnl"] <= -gun_limit:
         risk_yuzde /= 2  # Kötü gün: durma, küçülerek devam et
+    risk_yuzde *= durum.get("risk_carpani", 1.0)  # Öğrenme: genel gidişata göre boyut
     risk_usd = bakiye * risk_yuzde / 100
     miktar = risk_usd / sl_mesafe
     # Teminatın tamamı kullanılmaz; komisyon, funding ve fiyat dalgalanması için pay bırakılır
@@ -99,12 +106,14 @@ def giris_denetle(karar, fiyat, atr, kural, durum, bakiye, pozisyonlar, simdi_ms
         "sembol": sembol,
         "yon": yon,
         "tip": tip,
+        "kurulum": karar.get("kurulum"),
         "miktar": miktar,
         "sl": adima_yuvarla(sl, kural["tick"], ROUND_HALF_UP),
-        "tp": adima_yuvarla(tp, kural["tick"], ROUND_HALF_UP),
+        "tp": adima_yuvarla(tp, kural["tick"], ROUND_HALF_UP) if tp else 0,
+        "iz_suren": bool(karar.get("iz_suren")),
         "fiyat": fiyat,
         "risk_usd": round(miktar * sl_mesafe, 2),
-        "net_rr": round(rr, 2),
+        "net_rr": round(rr, 2) if rr is not None else None,
         "guven": karar["guven"],
     }, None
 
@@ -116,7 +125,7 @@ def kilitli_sl(yon, giris, ilk_sl, mevcut_sl, en_iyi_fiyat):
         return None
     yonu = 1 if yon == "LONG" else -1
     max_r = (en_iyi_fiyat - giris) * yonu / r
-    if max_r < 1:
+    if max_r < A.KAR_KILIT_BASLANGIC_R:
         return None
     kilit_r = math.floor(max_r) - 1  # 1R→başabaş, 2R→+1R, 3R→+2R
     maliyet = giris * 2 * (A.KOMISYON_TAKER_YUZDE + A.KAYMA_YUZDE) / 100

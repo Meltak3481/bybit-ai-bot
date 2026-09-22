@@ -159,12 +159,13 @@ def _kalabalik_uyari(o):
 
 def tara(ozet):
     """Özete rejim ve tespit edilen kurulumları ekler."""
+    import ai_ayarlar as A
     rejim = _rejim(ozet)
     bulunan = [k for k in (_trend_geri_cekilme(ozet, rejim),
                            _aralik_kenari(ozet, rejim),
                            _sikisma_kirilim(ozet, rejim),
                            _supurme_donus(ozet),
-                           _kalabalik_uyari(ozet)) if k]
+                           _kalabalik_uyari(ozet)) if k and k["ad"] not in A.KAPALI_KURULUMLAR]
     from piyasa import yuv
     for k in bulunan:
         for alan in ("giris_capa", "sl_capa", "tp_capa"):

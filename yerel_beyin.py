@@ -15,6 +15,7 @@ Karar mantığı (bir trader'ın sırayla sorduğu sorular):
 """
 from datetime import datetime, timezone
 import ai_ayarlar as A
+import ogrenme
 
 # Güven skoru: kurulumun kendi gücünden başlar, bağlam puanlarıyla düzeltilir
 CEZA_KALABALIK = 15   # Kalabalık taraf kurulumun tersini destekliyorsa
@@ -40,7 +41,7 @@ def _pozisyon_karari(sembol, p, o):
     yapi_kirildi = ema50 and ((o["fiyat"] < ema50) if long_ else (o["fiyat"] > ema50))
     ortak = {"sembol": sembol, "rejim": rejim or "belirsiz", "giris_tipi": "LIMIT",
              "limit_fiyat": 0, "stop_loss": 0, "take_profit": 0}
-    if ters_rejim and yapi_kirildi:
+    if A.TEZ_BOZULDU_KAPAT and ters_rejim and yapi_kirildi:
         return dict(ortak, eylem="KAPAT", guven=70,
                     gerekce=f"Rejim {rejim} yönüne döndü ve fiyat 1s EMA50'nin ({ema50}) ters "
                             f"tarafında kapandı; giriş tezi bozuldu.",
@@ -51,10 +52,16 @@ def _pozisyon_karari(sembol, p, o):
                 gecersiz_kilan="Rejim tersine döner ve fiyat 1s EMA50'nin ötesine geçerse kapatılır.")
 
 
-def _baglam_puani(sembol, aday, veriler, durum):
-    """Kurulumun gücünü bağlama göre düzelt; (puan, notlar) döndürür."""
+def _baglam_puani(sembol, aday, veriler, durum, ist):
+    """Kurulumun gücünü bağlama ve geçmiş performansa göre düzelt."""
     o = veriler[sembol]
     puan, notlar = aday["guc"], []
+
+    # Öğrenilen performans: bu kurulum geçmişte ne yaptı?
+    duzeltme, notu = ogrenme.guven_duzeltmesi(aday["ad"], ist)
+    if duzeltme:
+        puan += duzeltme
+        notlar.append(notu)
 
     uyari = next((k for k in o["kurulumlar"]
                   if isinstance(k, dict) and k["ad"] == "kalabalik_uyari"), None)
@@ -129,11 +136,22 @@ def _giris_karari(sembol, veriler, durum):
         uyari = kurulumlar[0]["aciklama"] if kurulumlar else ""
         return _bos_karar(sembol, o, f"İşleme değer kurulum yok. {uyari}".strip())
 
+    ist = durum.get("kurulum_istatistigi") or {}
     en_iyi, en_puan, en_notlar = None, -1, []
     for aday in adaylar:
-        puan, notlar = _baglam_puani(sembol, aday, veriler, durum)
+        kapali, sebep = ogrenme.kapali_mi(aday["ad"], ist, durum)
+        if kapali:
+            continue  # Öğrenilen: bu kurulum bu piyasada kaybettiriyor
+        puan, notlar = _baglam_puani(sembol, aday, veriler, durum, ist)
+        if sebep:
+            notlar.append(sebep)
         if puan > en_puan:
             en_iyi, en_puan, en_notlar = aday, puan, notlar
+
+    if en_iyi is None:
+        kapalilar = [ogrenme.kapali_mi(a["ad"], ist, durum)[1] for a in adaylar]
+        return _bos_karar(sembol, o, "Kurulum var ama öğrenilen performansı kötü olduğu için "
+                                     f"kapalı. {next((k for k in kapalilar if k), '')}")
 
     if en_puan < A.MIN_GUVEN:
         return _bos_karar(sembol, o, f"{en_iyi['ad']} kurulumu var ama bağlam puanı {en_puan} "
@@ -144,7 +162,7 @@ def _giris_karari(sembol, veriler, durum):
         return _bos_karar(sembol, o, f"{en_iyi['ad']} kurulumu geçerli ama {hata.lower()}.")
 
     return {
-        "sembol": sembol, "rejim": o["rejim"], "eylem": en_iyi["yon"],
+        "sembol": sembol, "rejim": o["rejim"], "eylem": en_iyi["yon"], "kurulum": en_iyi["ad"],
         "giris_tipi": "LIMIT", "limit_fiyat": seviye["limit"], "guven": en_puan,
         "stop_loss": seviye["sl"], "take_profit": seviye["tp"],
         "gerekce": f"{en_iyi['ad']}: {en_iyi['aciklama']} "
