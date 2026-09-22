@@ -84,6 +84,9 @@ def giris_denetle(karar, fiyat, atr, kural, durum, bakiye, pozisyonlar, simdi_ms
     zirve = durum.get("zirve_bakiye") or bakiye
     if (zirve - bakiye) / zirve * 100 >= A.DD_RISK_YARILAMA_YUZDE:
         risk_yuzde /= 2  # Düşüşteyken küçül: kayıp serisinde hesabı korur
+    gun_limit = durum["gun_baslangic_bakiye"] * A.GUNLUK_KUCULME_YUZDE / 100
+    if durum["gun_pnl"] <= -gun_limit:
+        risk_yuzde /= 2  # Kötü gün: durma, küçülerek devam et
     risk_usd = bakiye * risk_yuzde / 100
     miktar = risk_usd / sl_mesafe
     # Teminatın tamamı kullanılmaz; komisyon, funding ve fiyat dalgalanması için pay bırakılır

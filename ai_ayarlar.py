@@ -72,7 +72,9 @@ MIN_GUVEN = 65
 MIN_RR = 1.5                   # Komisyon + kayma düşüldükten sonraki ödül/risk
 MIN_SL_YUZDE = 0.4
 MAX_SL_YUZDE = 3.0
-GUNLUK_MAX_ZARAR_YUZDE = 3.0   # Aşılırsa gün sonuna kadar yeni giriş yok
+# Kötü günde bot durmaz, küçülür: önce risk yarıya iner, ancak dip sınırda durur
+GUNLUK_KUCULME_YUZDE = 3.0     # Günlük zarar bunu aşarsa işlem riski yarıya iner
+GUNLUK_MAX_ZARAR_YUZDE = 8.0   # Bu dip sınırda o gün yeni giriş yapılmaz
 GUNLUK_MAX_ISLEM = 0           # 0 = sınırsız. Asıl fren günlük zarar limiti
 SL_SONRASI_BEKLEME_DK = 60     # Zararla kapanan coine bu süre yeniden girilmez
 DD_RISK_YARILAMA_YUZDE = 10.0  # Bakiye zirveden bu kadar düşükse işlem riski yarıya iner
