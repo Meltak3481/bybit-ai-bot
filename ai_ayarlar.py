@@ -73,7 +73,7 @@ MIN_RR = 1.5                   # Komisyon + kayma düşüldükten sonraki ödül
 MIN_SL_YUZDE = 0.4
 MAX_SL_YUZDE = 3.0
 GUNLUK_MAX_ZARAR_YUZDE = 3.0   # Aşılırsa gün sonuna kadar yeni giriş yok
-GUNLUK_MAX_ISLEM = 6
+GUNLUK_MAX_ISLEM = 0           # 0 = sınırsız. Asıl fren günlük zarar limiti
 SL_SONRASI_BEKLEME_DK = 60     # Zararla kapanan coine bu süre yeniden girilmez
 DD_RISK_YARILAMA_YUZDE = 10.0  # Bakiye zirveden bu kadar düşükse işlem riski yarıya iner
 MAX_DUSUS_YUZDE = 20.0         # Zirveden bu kadar düşerse yeni giriş tamamen durur (elle devam)

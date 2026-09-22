@@ -24,7 +24,7 @@ def genel_giris_engeli(durum, pozisyonlar):
     limit = durum["gun_baslangic_bakiye"] * A.GUNLUK_MAX_ZARAR_YUZDE / 100
     if durum["gun_pnl"] <= -limit:
         return f"Günlük zarar limiti doldu ({durum['gun_pnl']:.2f} USDT)"
-    if durum["gun_islem_sayisi"] >= A.GUNLUK_MAX_ISLEM:
+    if A.GUNLUK_MAX_ISLEM and durum["gun_islem_sayisi"] >= A.GUNLUK_MAX_ISLEM:
         return f"Günlük işlem limiti doldu ({A.GUNLUK_MAX_ISLEM})"
     if len(pozisyonlar) >= A.MAX_ACIK_POZISYON:
         return f"Maksimum açık pozisyon/bekleyen emir ({A.MAX_ACIK_POZISYON})"
