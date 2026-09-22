@@ -185,10 +185,16 @@ def dongu(public, borsa, kurallar, durum, istem_goster=False):
 
     veriler, mumlar15 = {}, {}
     for sembol in A.COINLER:
-        try:
-            veriler[sembol], mumlar15[sembol] = piyasa.coin_verisi(public, sembol)
-        except Exception as e:
-            print(f"  [{sembol}] veri alınamadı: {e}")
+        # Borsa geçici hız limiti verebiliyor; bir kez bekleyip tekrar denenir
+        for deneme in range(2):
+            try:
+                veriler[sembol], mumlar15[sembol] = piyasa.coin_verisi(public, sembol)
+                break
+            except Exception as e:
+                if deneme:
+                    print(f"  [{sembol}] veri alınamadı: {e}")
+                else:
+                    time.sleep(3)
     if not veriler:
         print("  Hiç veri yok, döngü atlandı.")
         return
