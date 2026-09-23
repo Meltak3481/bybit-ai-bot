@@ -18,10 +18,11 @@ COINLER = ["BTCUSDT", "ETHUSDT", "XRPUSDT", "SOLUSDT", "BNBUSDT"]
 #   kurulumlar: 15 dakikalık kurulum tarayıcı (testte negatif çıktı, arşivde duruyor)
 # ========================
 STRATEJI = os.environ.get("AI_BOT_STRATEJI", "kirilim")
-KIRILIM_GIRIS_MUM = 20         # Kaç mumluk aralığın kırılması giriş sayılır
+KIRILIM_TETIK = "bollinger"    # bollinger | donchian | ikisi  (testte en tutarlısı: bollinger)
+KIRILIM_GIRIS_MUM = 20         # Donchian tetiğinde kaç mumluk aralık
 KIRILIM_CIKIS_MUM = 10         # İz süren stop kaç mumun ucundan hesaplanır
 KIRILIM_SL_ATR = 2.0           # İlk stop mesafesi (ATR katı)
-KIRILIM_HACIM_ESIGI = 1.5      # Kırılım mumunun hacmi ortalamanın kaç katı olmalı
+KIRILIM_HACIM_ESIGI = 0        # 0 = hacim filtresi kapalı (Bollinger tetiğinde katkı vermedi)
 ANALIZ_ARALIGI_DK = 30  # Ücretsiz günlük limitlere takılmamak için 30 dk
 
 # ========================

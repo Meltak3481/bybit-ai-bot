@@ -35,9 +35,16 @@ def _giris_karari(sembol, o, yeni_mum):
     d4 = o["4s"]
     ortak = {"sembol": sembol, "rejim": o.get("rejim", "belirsiz"), "giris_tipi": "PIYASA",
              "limit_fiyat": 0, "take_profit": 0, "iz_suren": True, "kurulum": "kirilim_4s"}
-    gerek = d4.get("donchian") or {}
-    ust, alt, hacim = gerek.get("ust"), gerek.get("alt"), d4.get("hacim_orani")
-    if not ust or not alt or hacim is None or not d4.get("atr"):
+    kaynak = {"bollinger": d4.get("bollinger"), "donchian": d4.get("donchian")}
+    if A.KIRILIM_TETIK == "ikisi":
+        b, dn = kaynak["bollinger"] or {}, kaynak["donchian"] or {}
+        ust = min(x for x in (b.get("ust"), dn.get("ust")) if x) if (b.get("ust") and dn.get("ust")) else None
+        alt = max(x for x in (b.get("alt"), dn.get("alt")) if x) if (b.get("alt") and dn.get("alt")) else None
+    else:
+        secilen = kaynak.get(A.KIRILIM_TETIK) or {}
+        ust, alt = secilen.get("ust"), secilen.get("alt")
+    hacim = d4.get("hacim_orani")
+    if not ust or not alt or not d4.get("atr"):
         return dict(ortak, eylem="BEKLE", guven=0,
                     gerekce="4 saatlik kırılım verisi eksik.", gecersiz_kilan="-")
 
@@ -47,10 +54,10 @@ def _giris_karari(sembol, o, yeni_mum):
     if not (long_ or short_):
         yon_metni = "yukarı" if trend_yukari else "aşağı"
         return dict(ortak, eylem="BEKLE", guven=0,
-                    gerekce=f"Kırılım yok. Fiyat {fiyat:.6g}, 20 mumluk aralık {alt:.6g}–{ust:.6g}, "
+                    gerekce=f"Kırılım yok. Fiyat {fiyat:.6g}, {A.KIRILIM_TETIK} aralığı {alt:.6g}–{ust:.6g}, "
                             f"trend {yon_metni}.",
                     gecersiz_kilan=f"Fiyat {ust:.6g} üstünde veya {alt:.6g} altında kapanırsa sinyal doğar.")
-    if hacim < A.KIRILIM_HACIM_ESIGI:
+    if A.KIRILIM_HACIM_ESIGI and (hacim or 0) < A.KIRILIM_HACIM_ESIGI:
         return dict(ortak, eylem="BEKLE", guven=0,
                     gerekce=f"Kırılım var ama hacim teyidi yok ({hacim}x, gereken "
                             f"{A.KIRILIM_HACIM_ESIGI}x). Hacimsiz kırılım genelde sahte çıkıyor.",
@@ -64,9 +71,9 @@ def _giris_karari(sembol, o, yeni_mum):
     yon = "LONG" if long_ else "SHORT"
     sl = fiyat - A.KIRILIM_SL_ATR * d4["atr"] if long_ else fiyat + A.KIRILIM_SL_ATR * d4["atr"]
     return dict(ortak, eylem=yon, guven=80, stop_loss=sl,
-                gerekce=f"{yon} kırılım: fiyat {fiyat:.6g}, 20 mumluk "
-                        f"{'tepe' if long_ else 'dip'} {ust if long_ else alt:.6g} aşıldı. "
-                        f"Trend teyidi (EMA50 {'>' if long_ else '<'} EMA200) ve hacim {hacim}x var. "
+                gerekce=f"{yon} kırılım ({A.KIRILIM_TETIK}): fiyat {fiyat:.6g}, "
+                        f"{'üst' if long_ else 'alt'} sınır {ust if long_ else alt:.6g} aşıldı. "
+                        f"Trend teyidi var (EMA50 {'>' if long_ else '<'} EMA200), hacim {hacim}x. "
                         f"Stop {A.KIRILIM_SL_ATR} ATR uzakta, hedef yok: stop iz sürerek takip edecek.",
                 gecersiz_kilan=f"Fiyat {sl:.6g} seviyesine dönerse kırılım başarısız sayılır.")
 
@@ -99,7 +106,7 @@ def karar_al(veriler, pozisyonlar, durum):
 
     girenler = [k["sembol"] for k in kararlar if k["eylem"] in ("LONG", "SHORT")]
     ozet = ("Kırılım taraması: " + (f"sinyal → {', '.join(girenler)}" if girenler else
-            "hiçbir coinde hacimli kırılım yok") +
+            "hiçbir coinde kırılım yok") +
             ("" if yeni_mum else " | 4 saatlik mum kapanışı bekleniyor"))
     return {"piyasa_ozeti": ozet, "kararlar": kararlar}, {
         "saglayici": "yerel", "model": "kirilim_4s", "yeni_giris": True,

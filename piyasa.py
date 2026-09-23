@@ -155,6 +155,8 @@ def coin_verisi(session, sembol):
     ozet4s = zaman_dilimi_ozeti(df4s, [20, 50, 200])
     ozet4s["donchian"] = donchian(df4s, A.KIRILIM_GIRIS_MUM, A.KIRILIM_CIKIS_MUM)
     ozet4s["hacim_orani"] = round(float(df4s["Vol"].iloc[-1] / hacim_ort4), 2) if hacim_ort4 else None
+    b_ust, _, b_alt, _, _ = bollinger(df4s["Close"])
+    ozet4s["bollinger"] = {"ust": yuv(b_ust.iloc[-1]), "alt": yuv(b_alt.iloc[-1])}
 
     ozet = {
         "sembol": sembol,
